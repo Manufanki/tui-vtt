@@ -1,587 +1,348 @@
 import { moduleName } from "../tui-vtt.js";
 import { TouchToken } from "./Tokens/TouchToken.js";
 import { PatternToken } from "./Tokens/PatternToken.js";
-import { debug, findTokenById, findToken, removeFromArrayById, removeFromArrayByValue, averageVectorList, findCentroid, createVector,addVectors, addVectorList, subtractVectors} from "./Misc/misc.js";
-import { Touch , TouchType } from "./Misc/Touch.js";
-import { PatternTamplate, recognizePattern, calculateRotation } from "./Pattern/PatternTamplate.js";
+import { debug, findTokenById, findToken } from "./Misc/misc.js";
+import { Touch, TouchType } from "./Misc/Touch.js";
+import { PatternTracker } from "./Pattern/tracker.js";
+import { migrateLegacyTemplate } from "./Pattern/geometry.js";
+import { clientToCanvas } from "./Misc/compat.js";
+import { TouchOverlay } from "./Misc/overlay.js";
 
+/** Active touches by identifier */
+const Touches = new Map();
+/** Single-finger token drags by touch id */
+const TouchTokens = new Map();
+/** Pattern tokens by pattern id */
+const PatternTokens = new Map();
+/** Pattern ids for which "no token" was already reported */
+const missingReported = new Set();
 
-
-let Touches = [];
-let TouchTokens = [];
-let PatternTokens = [];
-let tapTimeout = [];
 let pauseTimeoutCheck = false;
 let lastMiddlePoint = -1;
 let zoomHistory = [];
 let startZoom = -1;
-let blockedTokens = [];
+let tickHandle = null;
+let eventQueue = Promise.resolve();
 
-export function waitForPatternTouchs(id, detectionThreshold = 0) {
-    return new Promise((resolve, reject) => {
-        let pointsA = [];
-        let pointsB = [];
-        let pointsC = [];
-        const interval = setInterval(() => {
-            if (Touches.length >= 3) {
-                console.log('point count', " : ",pointsA.length);
-                var center = averageVectorList([Touches[0].getCoordinates(),Touches[1].getCoordinates(),Touches[2].getCoordinates()]);
-                var normalizedA = subtractVectors(Touches[0].getCoordinates(),center);
-                var normalizedB = subtractVectors(Touches[1].getCoordinates(),center);
-                var normalizedC = subtractVectors(Touches[2].getCoordinates(),center);
+export const tracker = new PatternTracker();
+export const overlay = new TouchOverlay();
+/** While a pattern is being recorded, recognition is suspended and the recorder gets the raw touches */
+export const recording = { active: false, onFrame: null };
 
-                pointsA.push(normalizedA);
-                pointsB.push(normalizedB);
-                pointsC.push(normalizedC);
-            }
-            if(pointsA.length > 200)
-                {
-                clearInterval(interval);
-                console.log('average points ', " : ",averageVectorList(pointsA));
-                var patternTemplate= new PatternTamplate([averageVectorList(pointsA),averageVectorList(pointsB),averageVectorList(pointsC)], id);
-                patternTemplate.detectionThreshold = detectionThreshold;
-                resolve(patternTemplate, );
-            }
-        }, 10);
-    });
+// ---------------------------------------------------------------------------
+// Units and settings
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_PX_PER_MM = 96 / 25.4;
+
+/** CSS pixels per millimetre on this display (client setting, calibrated in the config) */
+export function getPxPerMm() {
+    const v = Number(game.settings.get(moduleName, "pxPerMm"));
+    return v > 0 ? v : DEFAULT_PX_PER_MM;
 }
 
-export async function analyzeTouch(type,data) {
+export function clientToMm(p) {
+    const k = getPxPerMm();
+    return { x: p.x / k, y: p.y / k };
+}
+
+export function mmToClient(p) {
+    const k = getPxPerMm();
+    return { x: p.x * k, y: p.y * k };
+}
+
+/** Pattern templates in the current (mm) format; legacy pixel templates are converted on the fly */
+export function getTemplates() {
+    const raw = game.settings.get(moduleName, "patternSetup") ?? [];
+    return raw.map(t => migrateLegacyTemplate(t, getPxPerMm())).filter(Boolean);
+}
+
+export function refreshTrackerConfig() {
+    tracker.setOptions({
+        confirmMs: Number(game.settings.get(moduleName, "confirmMs")),
+        graceMs: Number(game.settings.get(moduleName, "graceMs")),
+        smoothing: game.settings.get(moduleName, "smoothing")
+    });
+    tracker.setTemplates(getTemplates());
+    overlay.setMode(game.settings.get(moduleName, "debugOverlay") ? "debug" : overlay.mode === "test" ? "test" : "off");
+}
+
+/** Start the periodic update. Stationary minis produce no touch events, so confirmation/grace need a clock. */
+export function startTracking() {
+    refreshTrackerConfig();
+    if (tickHandle) clearInterval(tickHandle);
+    tickHandle = setInterval(() => runTracker(performance.now()), 33);
+}
+
+// ---------------------------------------------------------------------------
+// Touch input
+// ---------------------------------------------------------------------------
+
+/** Fine calibration from the old X/Y scale settings, applied around the screen centre */
+function clientCoords(touch) {
+    const sx = Number(game.settings.get(moduleName, "touchScaleX")) || 1;
+    const sy = Number(game.settings.get(moduleName, "touchScaleY")) || 1;
+    const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+    return { x: cx + (touch.clientX - cx) * sx, y: cy + (touch.clientY - cy) * sy };
+}
+
+export async function analyzeTouch(type, data) {
+    const now = performance.now();
+
+    // 1. Bookkeeping ALWAYS runs (also while paused) so no touch can get stuck.
+    for (const touch of data.changedTouches) {
+        const id = touch.identifier;
+        const client = clientCoords(touch);
+        if (type === "start") {
+            Touches.set(id, new Touch(id, touch, TouchType.Generic, client));
+            tracker.touchDown(id, clientToMm(client), now);
+        } else if (type === "move") {
+            const t = Touches.get(id);
+            if (t) t.setTouch(touch, client);
+            tracker.touchMove(id, clientToMm(client), now);
+        }
+    }
+    // The browser's list of active touches is authoritative: drop anything it no longer reports
+    const active = [...data.touches].map(t => t.identifier);
+    tracker.sync(active, now);
+    for (const id of [...Touches.keys()]) {
+        if (!active.includes(id) && !(type === "end" && [...data.changedTouches].some(t => t.identifier === id))) await endTouch(id, false);
+    }
+
+    if (recording.active) {
+        if (type === "end") for (const t of data.changedTouches) { tracker.touchUp(t.identifier, now); Touches.delete(t.identifier); }
+        recording.onFrame?.([...Touches.values()].map(t => clientToMm(t.getCoordinates())));
+        return;
+    }
+
     if (game.paused) {
-        if (!pauseTimeoutCheck) {
-            ui.notifications.warn("TUI-VTT: "+game.i18n.localize("GAME.PausedWarning"));
+        if (type === "end") for (const t of data.changedTouches) await endTouch(t.identifier, false);
+        if (type === "start" && !pauseTimeoutCheck) {
+            ui.notifications.warn("TUI-VTT: " + game.i18n.localize("GAME.PausedWarning"));
             pauseTimeoutCheck = true;
-            setTimeout(function(){pauseTimeoutCheck = false},1000)
+            setTimeout(() => { pauseTimeoutCheck = false; }, 1000);
         }
         return;
     }
-    const changedTouches = data.changedTouches;
 
-    // Changes in the touches
-    for (let touch of changedTouches) {
-        //search for the id in touches
-        // Fills the Touches Array with Touchobjects
-        if(Touches.some(t => t.id == touch.identifier)) {
-            const index = Touches.findIndex(t => t.id == touch.identifier);
-            Touches[index].touch = touch;
-        }
-        else {
-            Touches.push(new Touch(touch.identifier,touch,TouchType.Generic));
-        }
-        let id = touch.identifier; 
-        const coordinates = {x: touch.screenX, y: touch.screenY};
-        const scaledCoordinates = scaleTouchInput(coordinates);
-        const forceNew = type == 'start';
+    for (const touch of data.changedTouches) {
+        const id = touch.identifier;
+        const t = Touches.get(id);
+        if (!t) continue;
+        const coordinates = t.getCoordinates();
+        const scaledCoordinates = clientToCanvas(coordinates);
 
-        //Touch pressed
-        if (type == 'start')
-        {   
-            getTouch(id).setStartCoordinates;
-
-            patternRecognition(id, data);
-
-            if(getTouch(id).touchType != TouchType.Pattern)
-            {
-                // move token returns false if no token was found  
-                if (await findTouchToken(id,coordinates,scaledCoordinates,forceNew,data)){
-                    getTouch(id).touchType = TouchType.Token;
-                }
-                else
-                {
-                    // if a touch is not a token, it is a generic touch
-                    // if only two generic touches are in the canvas it is a navigation
-                    var navTouches = getTouchesByType(TouchType.Generic);
-                    if(navTouches.length == 2 && Touches.length == 2)
-                    {
-                        startZoom = canvas.stage.scale._y;
-                        navTouches.forEach(nav => {
-                            nav.touchType = TouchType.Navigation;
-                        });
-                    }
-                    else
-                    {  
-                        // if a third touch appears the navigation is stopped
-                        resetNavigation();
-                        var navTouches = getTouchesByType(TouchType.Navigation);
-                        navTouches.forEach(nav => {
-                            nav.touchType = TouchType.Generic;
-                        });
-                        getTouch(id).touchType = TouchType.Generic;
-                        var genericTouches = getTouchesByType(TouchType.Generic);
-                        var patternTouches = getTouchesByType(TouchType.Pattern);
-                        if(patternTouches.length < 3)
-                            genericTouches = genericTouches.concat(patternTouches);                    
-                    }
-            
-                }
+        if (type === "start") {
+            await runTracker(now);
+            if (classifyByTracker(t)) continue;
+            if (game.settings.get(moduleName, "fingerDrag") && await findTouchToken(id, coordinates, scaledCoordinates, data)) {
+                t.touchType = TouchType.Token;
+                continue;
             }
-            //setTimeout(tapDetect,game.settings.get(moduleName,'tapTimeout'),{id,coordinates,scaledCoordinates,forceNew,data}); 
-
-        }
-        else if (type == 'move')
-        {
-            // if a token touch is moved it is moved
-            if (getTouch(id).touchType === TouchType.Token) {
-                await updateTouchToken(id,coordinates,scaledCoordinates,forceNew,data);
-            }
-            // if a two navigation touches are in the canvas the navigation logic is called 
-            if (getTouch(id).touchType === TouchType.Navigation) {
-                var navTouch = getTouchesByType(TouchType.Navigation);
-                if(navTouch.length == 2)
-                {
-                    var navTouchIds = [navTouch[0].id,navTouch[1].id];
-                    setTimeout (navigationTimeout,100,navTouchIds);
-                }
-            }
-            if(getTouch(id).touchType === TouchType.Pattern)
-            {
-                patternUpdate(id, data);
-                
-            }
-        }
-        // Touch released or canceled
-        else if (type == 'end') {
-            clearTimeout(tapTimeout[id]);
-            // if a generic touch ends it is handled like a click to open doors
-            if (getTouch(id).touchType === TouchType.Generic) 
-            {
-                genericTouch(type,coordinates,scaledCoordinates);
-            }
-            // if a token touch ends it is dropped
-            else if(getTouch(id).touchType === TouchType.Token)
-            {
-                var pToken = GetTouchTokenById(id);
-                blockedTokens = removeFromArrayByValue(blockedTokens,pToken.token);
-                await pToken.dropToken();
-                if(getTouch(id).timeout == false){
-                    genericTouch(type,coordinates,scaledCoordinates);
-                }
-            }
-            // if a navigation touch ends it is stopped and the zoom is reset
-            else if(getTouch(id).touchType === TouchType.Navigation)
-            {
+            // Two free generic touches -> pan/zoom
+            const generic = [...Touches.values()].filter(x => x.touchType === TouchType.Generic);
+            if (game.settings.get(moduleName, "touchNavigation") && generic.length === 2 && Touches.size === 2) {
+                startZoom = canvas.stage.scale.y;
+                generic.forEach(n => { n.touchType = TouchType.Navigation; });
+            } else {
                 resetNavigation();
+                [...Touches.values()].filter(x => x.touchType === TouchType.Navigation).forEach(n => { n.touchType = TouchType.Generic; });
             }
-            else if(getTouch(id).touchType === TouchType.Pattern)
-            {
-                var pToken = GetPatternTokenByTouchId(id);
-                if(pToken != undefined)
-                {
-                    pToken.touchIds = removeFromArrayByValue(pToken.touchIds,id);
-                    
-                    if(pToken.touchIds.length <= 1)
-                    {
-                        blockedTokens = removeFromArrayByValue(blockedTokens,pToken.token);
-                        await pToken.dropToken();
-                        removeFromArrayById(PatternTokens,pToken.id);
-                    }
-                }
+        } else if (type === "move") {
+            if (t.touchType === TouchType.Token) {
+                await TouchTokens.get(id)?.update(coordinates, scaledCoordinates, false, data);
+            } else if (t.touchType === TouchType.Navigation) {
+                const nav = [...Touches.values()].filter(x => x.touchType === TouchType.Navigation);
+                if (nav.length === 2) navigation(nav[0], nav[1]);
             }
-            TouchTokens = removeFromArrayById(TouchTokens,id);
-            Touches = removeFromArrayById(Touches,id);        //deletes the Touch Object from the array
+        } else if (type === "end") {
+            await endTouch(id, true);
         }
-       
+    }
+    if (type !== "start") await runTracker(now);
+}
+
+/** If the tracker claimed a touch for a pattern (or flagged it as a ghost), switch its type */
+function classifyByTracker(t) {
+    const owner = tracker.ownerOf(t.id);
+    if (owner === "ghost") { t.touchType = TouchType.Ghost; return true; }
+    if (typeof owner === "number") { t.touchType = TouchType.Pattern; return true; }
+    return false;
+}
+
+async function endTouch(id, interactive) {
+    const t = Touches.get(id);
+    tracker.touchUp(id, performance.now());
+    if (!t) return;
+    Touches.delete(id);
+    if (t.touchType === TouchType.Generic && interactive) {
+        if (performance.now() - t.startTime >= Number(game.settings.get(moduleName, "tapTimeout"))) {
+            genericTouch("end", t.getCoordinates(), clientToCanvas(t.getCoordinates()));
+        }
+    } else if (t.touchType === TouchType.Token) {
+        const tToken = TouchTokens.get(id);
+        TouchTokens.delete(id);
+        if (tToken) await tToken.dropToken();
+    } else if (t.touchType === TouchType.Navigation) {
+        resetNavigation();
     }
 }
 
-function blockToken(token){
-    for (var i = 0; i < blockedTokens.length; i++) {
-        if(blockedTokens[i].document.id == token.document.id)
-            return;
+// ---------------------------------------------------------------------------
+// Pattern tracking -> Foundry tokens
+// ---------------------------------------------------------------------------
+
+export function runTracker(now) {
+    if (recording.active) { overlay.draw(tracker.snapshot(), getPxPerMm()); return eventQueue; }
+    const events = tracker.update(now);
+    // touches that were claimed by a pattern stop acting as fingers
+    for (const t of Touches.values()) {
+        const owner = tracker.ownerOf(t.id);
+        if (typeof owner === "number" && t.touchType !== TouchType.Pattern) {
+            if (t.touchType === TouchType.Token) {
+                const tToken = TouchTokens.get(t.id);
+                TouchTokens.delete(t.id);
+                tToken?.cancel();
+            }
+            if (t.touchType === TouchType.Navigation) resetNavigation();
+            t.touchType = TouchType.Pattern;
+        } else if (owner === "ghost" && t.touchType !== TouchType.Ghost && t.touchType !== TouchType.Token) {
+            t.touchType = TouchType.Ghost;
+        } else if (owner === null && t.touchType === TouchType.Pattern) {
+            t.touchType = TouchType.Ghost; // detached leg: never let it become a tap
+        }
     }
-    blockedTokens.push(token);
+    overlay.draw(tracker.snapshot(), getPxPerMm());
+    if (events.length) eventQueue = eventQueue.then(() => handlePatternEvents(events)).catch(err => console.error("TUI-VTT |", err));
+    return eventQueue;
 }
 
-function resetNavigation(){
+async function handlePatternEvents(events) {
+    for (const ev of events) {
+        const client = ev.center ? mmToClient(ev.center) : null;
+        const rotation = (ev.angle * 180) / Math.PI;
+        if (ev.type === "start") {
+            const token = findTokenById(ev.id);
+            if (!token) {
+                if (!missingReported.has(ev.id)) {
+                    ui.notifications.info(`TUI-VTT: ${game.i18n.format("TUI-VTT.Notifications.NoTokenForPattern", { id: ev.id })}`);
+                    missingReported.add(ev.id);
+                }
+                continue;
+            }
+            missingReported.delete(ev.id);
+            // a finger drag of the same token is cancelled, the mini wins
+            for (const [tid, tToken] of TouchTokens) {
+                if (tToken.token?.id === token.id) { TouchTokens.delete(tid); tToken.cancel(); const t = Touches.get(tid); if (t) t.touchType = TouchType.Ghost; }
+            }
+            const pToken = new PatternToken(ev.id, token);
+            PatternTokens.set(ev.id, pToken);
+            pToken.setRotation(rotation);
+            await pToken.update(client, clientToCanvas(client));
+            debug("touchDetect", `Pattern ${ev.id} recognised (d=${ev.distance?.toFixed(2)} mm)`);
+        } else if (ev.type === "move") {
+            const pToken = PatternTokens.get(ev.id);
+            if (!pToken || !client) continue;
+            pToken.setRotation(rotation);
+            await pToken.update(client, clientToCanvas(client));
+        } else if (ev.type === "end") {
+            const pToken = PatternTokens.get(ev.id);
+            PatternTokens.delete(ev.id);
+            if (pToken) await pToken.dropToken();
+        }
+    }
+}
+
+/** Tokens currently held by a mini or finger (used to avoid two inputs grabbing one token) */
+function tokenInUse(token) {
+    for (const p of PatternTokens.values()) if (p.token?.id === token.id) return true;
+    for (const t of TouchTokens.values()) if (t.token?.id === token.id) return true;
+    return false;
+}
+
+async function findTouchToken(id, coordinates, scaledCoordinates, e) {
+    const token = findToken(scaledCoordinates);
+    if (!token || tokenInUse(token)) return false;
+    const tToken = new TouchToken(id, token);
+    TouchTokens.set(id, tToken);
+    const ok = await tToken.update(coordinates, scaledCoordinates, true, e);
+    if (!ok) TouchTokens.delete(id);
+    return ok;
+}
+
+// ---------------------------------------------------------------------------
+// Two finger navigation (pan + pinch zoom)
+// ---------------------------------------------------------------------------
+
+function resetNavigation() {
     lastMiddlePoint = -1;
     zoomHistory = [];
 }
 
+function navigation(touch0, touch1) {
+    if (Touches.size !== 2) { resetNavigation(); return; }
+    const zoomFactor = Number(game.settings.get(moduleName, "zoomFactor"));
+    const s0 = touch0.startCoord, s1 = touch1.startCoord;
+    const c0 = touch0.getCoordinates(), c1 = touch1.getCoordinates();
 
-async function patternRecognition(id, data)
-{
-    if(Touches.length < 3)
-    {
-        return false;
-    }
-    else{
-        for (let i = 0; i < Touches.length - 2; i++) {
-            for (let j = i + 1; j < Touches.length - 1; j++) {
-                for (let k = j + 1; k < Touches.length; k++) {
-                    var touchTemplate = new PatternTamplate([Touches[i].getCoordinates(),Touches[j].getCoordinates(),Touches[k].getCoordinates()],0); 
+    const startMiddle = { x: (s0.x + s1.x) / 2, y: (s0.y + s1.y) / 2 };
+    const currentMiddle = { x: (c0.x + c1.x) / 2, y: (c0.y + c1.y) / 2 };
 
-                    var feature = touchTemplate.featureVectors[0]; 
-                    var patternSetup = game.settings.get(moduleName,'patternSetup');
-                    var patternId = undefined;
-                    var rotationAngle = 0;
-                    var token = undefined;
-                    var initPatternTemplate = undefined;
-                    var templateId = 0
-                    var patternDifference = 1000;
+    const distanceStart = Math.hypot(s1.x - s0.x, s1.y - s0.y) / 100;
+    if (zoomHistory.length > 20) zoomHistory.shift();
+    zoomHistory.push(Math.hypot(c1.x - c0.x, c1.y - c0.y) / 100);
+    const distance = zoomHistory.reduce((a, b) => a + b, 0) / zoomHistory.length;
 
-                    patternSetup.forEach(pattern => {
-                        if(pattern != undefined){
-                            var pId = pattern.id;
-                            var featureVectors = pattern.featureVectors;
-                            
-                            var difference = recognizePattern(feature,featureVectors)[0];
-                            templateId = recognizePattern(feature,featureVectors)[1];
-                            // console.log("TouchDifference to pattern id "+pId +" is: " +difference);
-                            if (difference < pattern.detectionThreshold && difference < patternDifference){
-                                token = findTokenById(pId)
-                                patternId = pId;
-                                patternDifference = difference;
-                                rotationAngle = calculateRotation(pattern,touchTemplate,templateId)
-                                initPatternTemplate = pattern;
-                            };
-                        }
-                    });
-                    if (patternId !== undefined){
-                        Touches[i].touchType = TouchType.Pattern;
-                        Touches[j].touchType = TouchType.Pattern;
-                        Touches[k].touchType = TouchType.Pattern;
-                        var touchIds = [];
-                        touchIds.push(Touches[i].id);
-                        touchIds.push(Touches[j].id);
-                        touchIds.push(Touches[k].id);
-                        var scaledCenter = scaleTouchInput(touchTemplate.center);
+    const difference = distance - distanceStart;
+    let zoom = Math.abs(difference) < 1
+        ? startZoom + Math.sign(difference) * difference * difference * zoomFactor
+        : startZoom + difference * zoomFactor;
+    zoom = Math.min(3, Math.max(0.1, zoom));
 
-                        for (let i = 0; i < TouchTokens.length; i++) {
-                            if(TouchTokens[i].token == undefined)
-                                continue;
-                            if(TouchTokens[i].token.document.id == token.document.id)
-                            {
-                                await TouchTokens[i].dropToken();
-                                TouchTokens = removeFromArrayByValue(TouchTokens,TouchTokens[i]);
-                            }
-                        }
-                        blockToken(token);
-                        var pToken = GetOrCreatePatternToken(patternId,token, touchIds ,initPatternTemplate);
-                        pToken.rotationAngle = rotationAngle;
-                        
-                        await pToken.update(touchTemplate.center,scaledCenter,data);   
-                        if (id == touchIds.includes(id)) 
-                            return true;        
-                    }
-                }
-            }
-        }
-    }
-    return false;
+    if (lastMiddlePoint === -1) lastMiddlePoint = startMiddle;
+    // screen pixels -> scene pixels at the current zoom
+    const scale = canvas.stage.scale.x;
+    const panX = canvas.stage.pivot.x + (lastMiddlePoint.x - currentMiddle.x) / scale;
+    const panY = canvas.stage.pivot.y + (lastMiddlePoint.y - currentMiddle.y) / scale;
+    canvas.pan({ x: panX, y: panY, scale: zoom });
+    lastMiddlePoint = { ...currentMiddle };
 }
 
-async function patternUpdate(id, data)
-{
-    //find a PatternToken that is using the current touch
-    var pToken = GetPatternTokenByTouchId(id);
+// ---------------------------------------------------------------------------
+// Taps (doors)
+// ---------------------------------------------------------------------------
 
-    //if no PatternToken was found try to recognize a new pattern
-    if(pToken == undefined)
-    {
-        return;
-    }   
-         
-    if(pToken.touchIds.length == 3)
-    {
-        var touchTemplate = new PatternTamplate([getTouch(pToken.touchIds[0]).getCoordinates(),
-                                                getTouch(pToken.touchIds[1]).getCoordinates(),
-                                                getTouch(pToken.touchIds[2]).getCoordinates()],0); 
-
-        var feature = touchTemplate.featureVectors[0]; 
-        var featureVectors = pToken.initPatternTemplate.featureVectors;
-        var templateId = recognizePattern(feature,featureVectors)[1];
-
-        pToken.rotationAngle = calculateRotation(pToken.initPatternTemplate,touchTemplate,templateId)
-
-        var scaledCenter = scaleTouchInput(touchTemplate.center);
-
-        await pToken.update(touchTemplate.center,scaledCenter,data);
-        //setTimeout(patternTimeout,game.settings.get(moduleName,'touchTimeout'),patternId);
-            
-        
-    }
-    // if(pToken.touchIds.length < 3){
-    //     var points = [getTouch(pToken.touchIds[0]).getCoordinates(),getTouch(pToken.touchIds[1]).getCoordinates()];
-    //     var center = findCentroid(points)
-
-    //     // let tokenPos =  {x: pToken.currentPosition.x+canvas.dimensions.size/2, y:pToken.currentPosition.y+canvas.dimensions.size/2};
-
-    //     // var offset = createVector(center, tokenPos); 
-    //     //center = addVectors(center,offset)
-    //     var scaledCenter = scaleTouchInput(center);
-
-
-    //     await pToken.update(center,scaledCenter,data);
-    // }
-}
-
-
-async function navigationTimeout(navTouchIds)
-{
-    await navigation(navTouchIds);
-}
-function touchTimeout(id) {
-    debug('dropToken','Touch timeout passed, dropping token');
-    GetTouchTokenById(id).dropToken();
-    TouchTokens = removeFromArrayById(TouchTokens, id);
-}
-
-
-
-function getTouchesByType(type){
-    var touches = [];
-    Touches.forEach(t => {
-        if(t.touchType === type) touches.push(t);
-    });
-
-    return touches;
-}
-
-
-
-function getTouch(id){
-    if(Touches.some(t => t.id == id)) {
-        const index = Touches.findIndex(t => t.id == id);
-        return Touches[index];
-    }
-    return undefined;
-}
-
-async function findTouchToken(id,coordinates,scaledCoordinates,forceNew,e) {
-    var tToken = GetOrCreateTouchTokenWithId(id);
-    tToken.token = findToken(scaledCoordinates);
-    if(tToken.token != undefined){
-        if(CheckIfTokenIsUsed(tToken)){
-            return false;
-        }
-        blockToken(tToken.token);
-    }
-    return await tToken.update(coordinates,scaledCoordinates,forceNew,e);
-}
-
-async function updateTouchToken(id,coordinates,scaledCoordinates,forceNew,e) {
-    var tToken = GetTouchTokenById(id);
-    return await tToken.update(coordinates,scaledCoordinates,forceNew,e);
-}
-
-function CheckIfTokenIsUsed(pToken){
-
-    if(pToken.token == undefined)
-        return false;
-    for(var i = 0; i < blockedTokens.length; i++)
-    {        
-        console.log(blockedTokens[i].document.id, pToken.token.document.id)
-        if(blockedTokens[i].document.id == pToken.token.document.id){
-            return true;
-        }
-    }
-}
-
-
-function GetTouchTokenByToken(token){
-    var touchToken = undefined;
-    TouchTokens.forEach(element => {
-        if(element.token.id == token._id) 
-        touchToken = element;
-    });
-    return touchToken;
-}
-
-function GetTouchTokenById(id)
-{
-    var touchToken = undefined;
-    TouchTokens.forEach(element => {
-        if(element.id == id) 
-        touchToken = element;
-    });
-    return touchToken;
-}
-
-function GetOrCreateTouchTokenWithId(id){
-    var touchToken = GetTouchTokenById(id);
-    if(touchToken == undefined)
-    {  
-        touchToken =  new TouchToken(id)
-        TouchTokens.push(touchToken);
-    } 
-     return touchToken;
-}
-
-function GetPatternTokenById(id)
-{
-    var patternToken = undefined;
-    PatternTokens.forEach(element => {
-        if(element.id == id) 
-            patternToken = element;
-    });
-     return patternToken;
-}
-
-function GetPatternTokenByTouchId(id)
-{
-    var patternToken = undefined;
-    PatternTokens.forEach(pToken => {
-        pToken.touchIds.forEach(tId => {
-            if(tId == id) 
-                patternToken = pToken;
-        });
-        
-    });
-     return patternToken;
-}
-
-function GetOrCreatePatternToken(id, token, touchIds, patternTemplate){
-    var patternToken = GetPatternTokenById(id);
-    if(patternToken == undefined)
-    {  
-        patternToken =  new PatternToken(id, token,touchIds, patternTemplate)
-        PatternTokens.push(patternToken);
-    } 
-     return patternToken;
-}
-
-async function navigation(navTouchIds) {
-    
-    if(Touches.length != 2){
-        resetNavigation();
-        return;
-    }
-
-    var touch0 = getTouch(navTouchIds[0]);
-    if (touch0 == undefined) return;
-    var touch1 = getTouch(navTouchIds[1]);
-    if (touch1 == undefined) return;
-
-    let zoomFactor = game.settings.get(moduleName,'zoomFactor');
-    let start0x = getTouch(navTouchIds[0]).startCoord.x;
-    let start0y = getTouch(navTouchIds[0]).startCoord.y;
-    let start1x = getTouch(navTouchIds[1]).startCoord.x;
-    let start1y = getTouch(navTouchIds[1]).startCoord.y;
-
-    let touch0x = getTouch(navTouchIds[0]).touch.screenX;
-    let touch0y = getTouch(navTouchIds[0]).touch.screenY;
-    let touch1x = getTouch(navTouchIds[1]).touch.screenX;
-    let touch1y = getTouch(navTouchIds[1]).touch.screenY;
-
-    let startMiddlePoint = {x: start0x + start1x / 2,
-        y:start0y + start1y / 2};
-
-        let currentMiddlePoint = {x:touch0x + touch1x / 2,
-        y:touch0y + touch1y / 2};
-
-
-    let distanceStart = (calculateDistance(start0x, start0y, start1x , start1y)/100);
-    let distance = (calculateDistance(touch0x, touch0y, touch1x,touch1y)/100);
-    
-    if(zoomHistory.length > 20) zoomHistory.shift();
-    
-    zoomHistory.push(distance);
-    
-    distance = 0;
-    for (const dist of zoomHistory) {
-        distance += dist;
-    }
-    
-    distance = distance / zoomHistory.length;
-
-    var difference = distance - distanceStart;
-    var zoom = 0;
-    if(Math.abs(difference) <1){
-        var a = 1;
-        if(distance -distanceStart < 0)
-            a = -1;
-        zoom = startZoom + a * Math.pow(Math.abs(difference),2)* zoomFactor;
-    }
-    else
-        zoom = startZoom + difference* zoomFactor;
-    
-    if(zoom > 3)
-        zoom = 3;
-    else if(zoom < .1)
-        zoom = .1;
-
-    var zoomLevel =canvas.stage.scale._x;
-    zoomLevel = (1-zoomLevel /3)
-
-    if(zoomLevel < .1)
-        zoomLevel = .15;
-
-    if(lastMiddlePoint === -1){
-        lastMiddlePoint = startMiddlePoint;
-    }
-
-    var panX = canvas.stage.pivot._x + (lastMiddlePoint.x - currentMiddlePoint.x) *zoomLevel;
-    var panY = canvas.stage.pivot._y + (lastMiddlePoint.y - currentMiddlePoint.y) *zoomLevel;
-    
-    canvas.pan({x : panX, y : panY, scale : zoom});
-    lastMiddlePoint = {x:currentMiddlePoint.x,y:currentMiddlePoint.y};
-    
-}
-
-function scaleTouchInput(coords) {
-    //Calculate the amount of pixels that are visible on the screen
-    const horVisible = game.settings.get(moduleName, 'touchScaleX')*screen.width/canvas.scene._viewPosition.scale;
-    const vertVisible = game.settings.get(moduleName, 'touchScaleY')*screen.height/canvas.scene._viewPosition.scale;
-
-    //Calculate the scaled coordinates
-    const posX = (coords.x/screen.width)*horVisible+canvas.scene._viewPosition.x-horVisible/2;
-    const posY = (coords.y/screen.height)*vertVisible+canvas.scene._viewPosition.y-vertVisible/2;
-
-    //Return the value
-    return {x:Math.round(posX),y:Math.round(posY)};
-}
-
-function genericTouch(type,coordinates,scaledCoordinates) {
-    let element = document.elementFromPoint(coordinates.x,coordinates.y);
-    if (element == null) {
-        if (type == 'end') 
-        checkDoorClick(scaledCoordinates);
-    }
-    else if (element?.id == 'board') {
-        if (type == 'end') {
-            checkDoorClick(scaledCoordinates);
-        }
+function genericTouch(type, coordinates, scaledCoordinates) {
+    const element = document.elementFromPoint(coordinates.x, coordinates.y);
+    if (element == null || element.id === "board" || element.closest?.("#board")) {
+        if (type === "end") checkDoorClick(scaledCoordinates);
         else {
             canvas.tokens.releaseAll();
-            debug('tapDetect', `Tapped on canvas, releasing all tokens`)
+            debug("tapDetect", "Tapped on canvas, releasing all tokens");
         }
     }
 }
 
-function calculateDistance(x1, y1, x2, y2) {
-    const deltaX = x2 - x1;
-    const deltaY = y2 - y1;
-  
-    // Use the Pythagorean theorem to calculate the distance
-    const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
-  
-    return distance;
-  }
-
 function checkDoorClick(data) {
-    const doors = canvas.walls.doors;
-
-    for (let door of doors) {
-        if(door.doorControl === undefined){
-            continue;
-        }
-
-        const position = door.doorControl.position;
-        const hitArea = door.doorControl.hitArea;
-        const widthDifference = Math.abs(data.x - position.x - hitArea.width/2)
-        const heightDifference = Math.abs(data.y - position.y - hitArea.height/2)
-
-        if (widthDifference <= hitArea.width &&  heightDifference <= hitArea.height) {
-            const event = {
-                data: {
-                    originalEvent: {
-                        button: 0
-                    }
-                },
-                stopPropagation: event => {return;}
+    for (const door of canvas.walls.doors) {
+        const control = door.doorControl;
+        if (!control) continue;
+        const position = control.position;
+        const hitArea = control.hitArea;
+        const widthDifference = Math.abs(data.x - position.x - hitArea.width / 2);
+        const heightDifference = Math.abs(data.y - position.y - hitArea.height / 2);
+        if (widthDifference <= hitArea.width && heightDifference <= hitArea.height) {
+            debug("tapDetect", "Door tapped");
+            const event = { data: { originalEvent: { button: 0 } }, button: 0, stopPropagation: () => {} };
+            try {
+                control._onMouseDown(event);
+            } catch (e) {
+                // v12+: toggle the door state directly
+                const ds = CONST.WALL_DOOR_STATES;
+                const state = door.document.ds;
+                if (state === ds.LOCKED) return;
+                door.document.update({ ds: state === ds.CLOSED ? ds.OPEN : ds.CLOSED });
             }
-            debug('tapDetect', `Door tapped`)
-            door.doorControl._onMouseDown(event);
         }
     }
 }
