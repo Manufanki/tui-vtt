@@ -1,0 +1,91 @@
+/* ---------- Config window ---------- */
+.tui-vtt-config .window-content { padding: 0; }
+.tui-config { display: flex; flex-direction: column; gap: 0; }
+.tui-config .tui-tabs { display: flex; gap: 2px; padding: 6px 8px 0; margin: 0; border-bottom: 1px solid var(--color-border-light-primary, #b5b3a4); flex: 0 0 auto; }
+.tui-config .tui-tabs .item { padding: 6px 10px; border-radius: 6px 6px 0 0; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+.tui-config .tui-tabs .item.active { background: rgba(0, 0, 0, 0.08); text-shadow: none; box-shadow: inset 0 -2px 0 var(--color-text-hyperlink, #ff6400); }
+.tui-config .tui-content { padding: 10px 12px 12px; max-height: 70vh; overflow-y: auto; }
+.tui-config .tab { display: none; }
+.tui-config .tab.active { display: block; }
+.tui-config .tui-hint { font-size: var(--font-size-12, 12px); opacity: 0.75; margin: 2px 0 8px; }
+.tui-config .tui-subhead { margin: 14px 0 6px; padding-bottom: 2px; border-bottom: 1px solid rgba(127,127,127,0.35); font-size: var(--font-size-14, 14px); }
+.tui-config .tui-badge { display: inline-block; min-width: 16px; padding: 0 5px; border-radius: 8px; font-size: 11px; line-height: 16px; text-align: center; color: #fff; background: #c9593f; }
+.tui-config .tui-row-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.tui-config .tui-row-buttons button { flex: 1 1 auto; width: auto; min-height: 32px; }
+.tui-config button.tui-icon { flex: 0 0 32px; width: 32px; min-height: 30px; padding: 0; }
+
+/* pattern list */
+.tui-config .tui-pattern-head,
+.tui-config .tui-pattern { display: grid; grid-template-columns: 60px 64px 1fr 1.6fr 74px 70px 132px; gap: 6px; align-items: center; }
+.tui-config .tui-pattern-head { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.7; padding: 0 8px 4px; }
+.tui-config .tui-pattern-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.tui-config .tui-pattern { padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.35); border-left: 4px solid #4a9d5b; background: rgba(127,127,127,0.06); }
+.tui-config .tui-pattern.warn { border-left-color: #d9a124; }
+.tui-config .tui-pattern.error { border-left-color: #c9593f; }
+.tui-config .tui-pattern input { height: 28px; min-width: 0; }
+.tui-config .tui-preview { display: flex; align-items: center; justify-content: center; color: var(--color-text-primary, #191813); }
+.tui-config .tui-sides { display: flex; flex-direction: column; min-width: 0; }
+.tui-config .tui-sides span { font-family: var(--font-mono, monospace); font-size: 13px; }
+.tui-config .tui-linked { opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tui-config .tui-linked.none { color: #c9593f; }
+.tui-config .tui-actions { display: flex; gap: 4px; }
+.tui-config .tui-actions button { min-height: 30px; white-space: nowrap; }
+.tui-config .tui-issues { grid-column: 1 / -1; list-style: none; margin: 2px 0 0; padding: 0; font-size: 12px; }
+.tui-config .tui-issues li { padding: 1px 0; }
+.tui-config .tui-issues li.warn i { color: #d9a124; }
+.tui-config .tui-issues li.error i { color: #c9593f; }
+.tui-config .tui-empty { text-align: center; padding: 22px 0 8px; opacity: 0.7; }
+.tui-config .tui-empty i { font-size: 36px; }
+.tui-config .tui-details { margin-top: 8px; }
+.tui-config .tui-details summary { cursor: pointer; font-weight: bold; }
+
+/* forms */
+.tui-config .tui-grid { display: grid; grid-template-columns: 1fr 90px 1fr 90px; gap: 6px 10px; align-items: center; margin: 6px 0; }
+.tui-config .tui-grid input[type=checkbox] { justify-self: start; }
+.tui-config .tui-setting { display: grid; grid-template-columns: 42% 1fr; align-items: center; column-gap: 10px; margin: 6px 0; }
+.tui-config .tui-setting.check { grid-template-columns: 1fr auto; }
+.tui-config .tui-setting .tui-hint { grid-column: 1 / -1; margin: 0; }
+.tui-config .tui-range { display: flex; align-items: center; gap: 6px; }
+.tui-config .tui-range input[type=range] { flex: 1 1 auto; }
+.tui-config .tui-range input[type=number] { flex: 0 0 72px; width: 72px; }
+
+/* generator */
+.tui-config .tui-generated { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.tui-config .tui-gen-card { display: flex; flex-direction: column; align-items: center; padding: 4px; border-radius: 6px; background: rgba(127,127,127,0.08); }
+.tui-config .tui-gen-card small { font-family: var(--font-mono, monospace); font-size: 10px; }
+
+/* screen */
+.tui-config .tui-screen-info { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tui-config .tui-screen-info > div { display: flex; flex-direction: column; padding: 8px; border-radius: 8px; background: rgba(127,127,127,0.08); }
+.tui-config .tui-screen-info b { font-size: 16px; }
+.tui-config .tui-screen-info small { opacity: 0.7; }
+.tui-config .tui-callout { padding: 6px 8px; border-radius: 6px; background: rgba(60,120,200,0.12); font-size: 12px; }
+.tui-config .tui-callout.warn { background: rgba(217,161,36,0.18); }
+.tui-config .tui-ruler { margin: 6px 0; padding: 6px 0; overflow-x: auto; }
+.tui-config .tui-ruler-bar { position: relative; height: 22px; background: repeating-linear-gradient(90deg, #333 0 1px, transparent 1px 10%), #e8c35a; border: 1px solid #333; box-sizing: border-box; }
+.tui-config .tui-ruler-bar span { position: absolute; right: 4px; top: 2px; font-size: 11px; color: #111; font-weight: bold; }
+
+/* ---------- Overlays ---------- */
+.tui-overlay { position: fixed; inset: 0; z-index: 10000; pointer-events: none; }
+.tui-overlay-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.tui-overlay-label { font: bold 14px var(--font-primary, sans-serif); text-anchor: middle; paint-order: stroke; stroke: #000; stroke-width: 3px; }
+.tui-overlay-test { background: rgba(10, 10, 20, 0.82); pointer-events: auto; touch-action: none; }
+.tui-overlay-info { position: absolute; top: 16px; left: 16px; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.6); color: #eee; font-size: 15px; line-height: 1.5; }
+.tui-overlay-close { position: absolute; top: 16px; right: 16px; width: auto; padding: 10px 18px; font-size: 16px; pointer-events: auto; }
+.tui-overlay-record { background: rgba(10, 10, 20, 0.85); pointer-events: auto; touch-action: none; }
+.tui-record-panel { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); width: min(520px, 90vw); padding: 14px 18px; border-radius: 12px; background: rgba(30,30,40,0.95); color: #eee; text-align: center; }
+.tui-record-panel h2 { border: none; color: #fff; margin: 0 0 6px; }
+.tui-record-msg { font-size: 16px; margin: 4px 0 10px; }
+.tui-record-stats { font-family: var(--font-mono, monospace); opacity: 0.8; min-height: 1.2em; }
+.tui-progress { height: 10px; border-radius: 5px; background: rgba(255,255,255,0.15); overflow: hidden; }
+.tui-progress-bar { height: 100%; background: #5c8; transition: width 80ms linear; }
+.tui-record-cancel { width: auto; padding: 8px 18px; margin-top: 6px; }
+
+/* ---------- Table display (target user) ---------- */
+body.tui-table #board { touch-action: none; }
+body.tui-hide-ui #logo, body.tui-hide-ui #sidebar, body.tui-hide-ui #navigation, body.tui-hide-ui #scene-navigation,
+body.tui-hide-ui #controls, body.tui-hide-ui #scene-controls, body.tui-hide-ui #players, body.tui-hide-ui #hotbar,
+body.tui-hide-ui #ui-left, body.tui-hide-ui #ui-right, body.tui-hide-ui #ui-bottom > *:not(#notifications) { display: none !important; }
+
+/* v13 token config fieldset */
+.tui-vtt-pattern legend i { margin-right: 4px; }

@@ -1,385 +1,384 @@
 import { moduleName } from "../../tui-vtt.js";
-import { PatternTamplate } from "../Pattern/PatternTamplate.js";
-import { waitForPatternTouchs } from "../analyzeTouch.js";
+import { qualityReport, DEFAULT_QUALITY, makeTemplate, templateFromSides } from "../Pattern/geometry.js";
+import { generatePatterns, patternsToSvg, DEFAULT_GENERATOR } from "../Pattern/generator.js";
+import { PatternRecorder } from "../Pattern/tracker.js";
+import { getTemplates, getPxPerMm, refreshTrackerConfig, recording, overlay, DEFAULT_PX_PER_MM, tracker } from "../analyzeTouch.js";
+import { RecordingOverlay } from "./overlay.js";
+import { PatternFlags } from "./PatternFlags.js";
+import { mergeObj } from "./compat.js";
 
-export const registerSettings = function(){
-     /**
-     * Touch timeout
-     */
-     game.settings.register(moduleName, 'touchTimeout', {
-        default: 1000,
-        type: Number,
-        scope: 'world',
-        range: { min: 10, max: 5000, step: 10 },
-        config: false,
-    });
+const refresh = () => { try { refreshTrackerConfig(); } catch (e) { /* not ready yet */ } };
 
-    /**
-     * Tap timeout
-     */
-    game.settings.register(moduleName, 'tapTimeout', {
-        default: 10,
-        type: Number,
-        scope: 'world',
-        range: { min: 10, max: 5000, step: 10 },
-        config: false, 
-    });
-    /**
-     * Touch Scale X
-     */
-     game.settings.register(moduleName, 'touchScaleX', {
-        default: 1,
-        type: Number,
-        scope: 'world',
-        range: { min: 0, max: 2, step: 0.01 },
-        config: false,
-    });
+export const registerSettings = function () {
+    const world = (key, type, def, extra = {}) => game.settings.register(moduleName, key, { scope: "world", config: false, type, default: def, ...extra });
+    const client = (key, type, def, extra = {}) => game.settings.register(moduleName, key, { scope: "client", config: false, type, default: def, ...extra });
 
-    /**
-     * Touch Scale Y
-     */
-     game.settings.register(moduleName, 'touchScaleY', {
-        default: 1,
-        type: Number,
-        scope: 'world',
-        range: { min: 0, max: 2, step: 0.01 },
-        config: false,
-    });
-    /**
-     * Zoom Factor
-     */
-    game.settings.register(moduleName, 'zoomFactor', {
-        default: 0.35,
-        type: Number,
-        scope: 'world',
-        range: { min: 0.1, max: 1, step: 0.05 },
-        config: false, 
-    });
-        /**
-     * Rotation Threshold
-     */
-        game.settings.register(moduleName, 'rotationThreshold', {
-            default: 20,
-            type: Number,
-            scope: 'world',
-            range: { min: 0, max: 100, step: 5 },
-            config: false, 
-        });
+    world("touchTimeout", Number, 1000);
+    world("tapTimeout", Number, 10);          // minimum duration of a tap (ms), filters blips/ghost touches
+    world("touchScaleX", Number, 1);          // fine calibration around the screen centre
+    world("touchScaleY", Number, 1);
+    world("zoomFactor", Number, 0.35);
+    world("rotationThreshold", Number, 20);
+    world("deselect", Boolean, true);
+    world("movementMarker", Boolean, true);
+    world("touchNavigation", Boolean, true);
+    world("EnNonOwned", Boolean, true);
+    world("collisionPrevention", Boolean, false);
+    world("HideElements", Boolean, false);
+    world("TargetName", String, "Observer");
+    world("patternSetup", Array, [], { onChange: refresh });
+    // new in 1.1
+    world("fingerDrag", Boolean, true);
+    world("patternRotation", Boolean, true);
+    world("confirmMs", Number, 80, { onChange: refresh });
+    world("graceMs", Number, 400, { onChange: refresh });
+    world("smoothing", Boolean, true, { onChange: refresh });
+    world("qualitySettings", Object, { ...DEFAULT_QUALITY });
+    world("generatorSettings", Object, { ...DEFAULT_GENERATOR });
 
-        /**
-     * Release the token after dropping
-     */
-    game.settings.register(moduleName,'deselect', {
-        scope: "world",
-        config: false,
-        default: true,
-        type: Boolean
-    });
+    client("menuOpen", Boolean, false);
+    client("pxPerMm", Number, 0, { onChange: refresh }); // 0 = assume 96 dpi
+    client("debugOverlay", Boolean, false, { onChange: refresh });
 
-    /**
-     * Draw movement marker
-     */
-     game.settings.register(moduleName,'movementMarker', {
-        scope: "world",
-        config: false,
-        default: true,
-        type: Boolean
-    });
-    /**
- * Allow Navigation
- */
-    game.settings.register(moduleName,'touchNavigation', {
-        scope: "world",
-        config: false,
-        default: true,
-        type: Boolean
-    });
-    /**
-     * Sets if the target client is allowed to move non-owned tokens
-     */
-    game.settings.register(moduleName,'EnNonOwned', {
-        scope: "world",
-        config: false,
-        default: true,
-        type: Boolean
-    });
+    game.settings.register(moduleName, "PatternId", { scope: "world", config: false, type: Number, default: -1 });
 
-    /**
-     * Sets if the target client is allowed to move non-owned tokens
-     */
-     game.settings.register(moduleName,'collisionPrevention', {
-        scope: "world",
-        config: false,
-        default: false,
-        type: Boolean
+    game.settings.registerMenu(moduleName, "config", {
+        name: "TUI-VTT.Config.Title",
+        label: "TUI-VTT.Config.Open",
+        hint: "TUI-VTT.Config.OpenHint",
+        icon: "fas fa-fingerprint",
+        type: tuiConfig,
+        restricted: false
     });
+};
 
-    /**
-     * Hides all elements on the target client, if that client is not a GM
-     */
-    game.settings.register(moduleName,'HideElements', {
-        scope: "world",
-        config: false,
-        default: false,
-        type: Boolean
-    });
+const NUMBER_SETTINGS = new Set(["touchTimeout", "tapTimeout", "touchScaleX", "touchScaleY", "zoomFactor", "rotationThreshold", "confirmMs", "graceMs", "pxPerMm"]);
 
-    game.settings.register(moduleName,'patternSetup', {
-        scope: "world",
-        config: false,
-        type: Array,
-        default: []
-    });
-    
-    /**
-     * Sets the name of the target client (who has the TV connected)
-     */
-     game.settings.register(moduleName,'TargetName', {
-        scope: "world",
-        config: false,
-        default: "Observer",
-        type: String
-    });
-
-    //invisible settings
-    game.settings.register(moduleName,'menuOpen', {
-        scope: "client",
-        config: false,
-        default: false,
-        type: Boolean
-    });
-
-    game.settings.register(moduleName, "PatternId", {
-        scope: "world",
-        config: true,
-        type: Number,
-        default: -1
-      });
+function previewSvg(t, size = 56) {
+    if (!t.sides || t.sides.some(s => !(s > 0))) return `<svg width="${size}" height="${size}"><text x="50%" y="55%" text-anchor="middle" font-size="22" fill="currentColor" opacity="0.4">?</text></svg>`;
+    const r = Math.max(...t.vertices.map(v => Math.hypot(v.x, v.y)));
+    const s = (size / 2 - 7) / r;
+    const pts = t.vertices.map(v => `${(size / 2 + v.x * s).toFixed(1)},${(size / 2 + v.y * s).toFixed(1)}`);
+    const dots = t.vertices.map((v, i) => `<circle cx="${(size / 2 + v.x * s).toFixed(1)}" cy="${(size / 2 + v.y * s).toFixed(1)}" r="4" fill="${i === 0 ? "#d55" : "currentColor"}"/>`).join("");
+    return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><polygon points="${pts.join(" ")}" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/>${dots}</svg>`;
 }
 
-
 // Config Form for TUI-VTT
-export class tuiConfig extends FormApplication{
-    constructor(data, options){
+export class tuiConfig extends FormApplication {
+    constructor(data, options) {
         super(data, options);
         this.restart = false;
-        this.patternSettings = [];
-        this.configOpen = false;
-        this.blockInteraction = true;
+        this.generated = [];
     }
- /**
-     * Default Options for this FormApplication
-     */
+
     static get defaultOptions() {
-        return mergeObject(super.defaultOptions, {
+        return mergeObj(super.defaultOptions, {
             id: "tui-vtt_Config",
             title: game.i18n.localize("TUI-VTT.Config.Title"),
             template: "./modules/tui-vtt/templates/config.html",
-            width: 700,
-            height: 'auto'
-        });
-    }
-    setConfigOpen(open){
-        this.data.open = open;
-    }
-
-    getData()
-    {
-        this.patternSettings = game.settings.get(moduleName, 'patternSetup');
-        let data = {
-            blockInteraction : this.blockInteraction,
-            targetName: game.settings.get(moduleName,'TargetName'),
-            deselect: game.settings.get(moduleName,'deselect'),
-            movementMarker: game.settings.get(moduleName,'movementMarker'),
-            touchNavigation: game.settings.get(moduleName,'touchNavigation'),
-            nonOwnedMovement: game.settings.get(moduleName,'EnNonOwned'),
-            collision: game.settings.get(moduleName,'collisionPrevention'),
-            hideElements: game.settings.get(moduleName,'HideElements'),
-            touchTimeout: game.settings.get(moduleName,'touchTimeout'),
-            tapTimeout: game.settings.get(moduleName,'tapTimeout'),
-            touchScaleX: game.settings.get(moduleName,'touchScaleX'),
-            touchScaleY: game.settings.get(moduleName,'touchScaleY'),
-            zoomFactor: game.settings.get(moduleName,'zoomFactor'),
-            rotationThreshold: game.settings.get(moduleName,'rotationThreshold'),
-
-            patternSetup : this.patternSettings,
-        }
-        return data;
-    }
-
-    onRendered(html) {
-        this.buildPatternTable();
-        //Refresh browser window on close if required
-        document.getElementById('tui-vtt_Config').getElementsByClassName('header-button close')[0].addEventListener('click', async event => { 
-            if (this.restart) {
-                const payload = {
-                    msgType: "refresh"
-                }
-                await game.socket.emit(`module.tui-vtt`, payload);
-                window.location.reload(); 
-            }
+            classes: ["tui-vtt-config"],
+            width: 760,
+            height: "auto",
+            resizable: true,
+            closeOnSubmit: false,
+            submitOnChange: false,
+            scrollY: [".tab"],
+            tabs: [{ navSelector: ".tabs", contentSelector: ".tui-content", initial: "patterns" }]
         });
     }
 
-    activateListeners(html){
-        this.onRendered(html);
+    get patterns() {
+        return getTemplates();
+    }
+
+    getData() {
+        const get = key => game.settings.get(moduleName, key);
+        const quality = { ...DEFAULT_QUALITY, ...get("qualitySettings") };
+        const patterns = this.patterns;
+        const tokens = canvas?.tokens?.placeables ?? [];
+        const pxPerMm = getPxPerMm();
+        const screenW = window.screen.width, screenH = window.screen.height;
+        const diag = Math.hypot(screenW, screenH) / pxPerMm / 25.4;
+        const maxTouch = navigator.maxTouchPoints || 0;
+
+        const rows = patterns.map((t, i) => {
+            const issues = qualityReport(t, patterns, quality);
+            const linked = tokens.filter(tk => PatternFlags.PatternId(tk.document) === Number(t.id)).map(tk => tk.name);
+            const level = issues.some(x => x.level === "error") ? "error" : issues.some(x => x.level === "warn") ? "warn" : "ok";
+            return {
+                index: i,
+                id: t.id,
+                name: t.name ?? "",
+                tolerance: Number(t.tolerance ?? 3).toFixed(1),
+                rotationOffset: Number(t.rotationOffset ?? 0),
+                sides: t.sides.every(s => s > 0) ? t.sides.map(s => s.toFixed(1)).join(" · ") : "-",
+                jitter: t.jitter ? t.jitter.toFixed(2) : null,
+                source: t.source ?? "recorded",
+                preview: previewSvg(t),
+                issues,
+                level,
+                linked: linked.join(", "),
+                linkedCount: linked.length
+            };
+        });
+        const generator = { ...DEFAULT_GENERATOR, ...get("generatorSettings") };
+
+        return {
+            users: game.users.map(u => ({ name: u.name, selected: u.name === get("TargetName") })),
+            targetName: get("TargetName"),
+            deselect: get("deselect"),
+            movementMarker: get("movementMarker"),
+            touchNavigation: get("touchNavigation"),
+            nonOwnedMovement: get("EnNonOwned"),
+            collision: get("collisionPrevention"),
+            hideElements: get("HideElements"),
+            fingerDrag: get("fingerDrag"),
+            patternRotation: get("patternRotation"),
+            touchTimeout: get("touchTimeout"),
+            tapTimeout: get("tapTimeout"),
+            touchScaleX: get("touchScaleX"),
+            touchScaleY: get("touchScaleY"),
+            zoomFactor: get("zoomFactor"),
+            rotationThreshold: get("rotationThreshold"),
+            confirmMs: get("confirmMs"),
+            graceMs: get("graceMs"),
+            smoothing: get("smoothing"),
+            debugOverlay: get("debugOverlay"),
+            pxPerMm: pxPerMm.toFixed(3),
+            pxPerMmCalibrated: Number(get("pxPerMm")) > 0,
+            rulerPx: Math.round(100 * pxPerMm),
+            screen: {
+                maxTouch: maxTouch || "?",
+                maxMinis: maxTouch ? Math.floor(maxTouch / 3) : "?",
+                css: `${screenW} × ${screenH}`,
+                dpr: window.devicePixelRatio,
+                size: `${Math.round(screenW / pxPerMm)} × ${Math.round(screenH / pxPerMm)} mm (${diag.toFixed(0)}″)`,
+                lowTouch: maxTouch > 0 && maxTouch < 10
+            },
+            quality,
+            generator,
+            generated: this.generated.map(t => ({ id: t.id, sides: t.sides.map(s => s.toFixed(1)).join(" · "), preview: previewSvg(t, 44) })),
+            generatedCount: this.generated.length,
+            patterns: rows,
+            patternCount: rows.length,
+            problemCount: rows.filter(r => r.level !== "ok").length,
+            isGM: game.user.isGM
+        };
+    }
+
+    async _updateObject() { /* settings are saved on change */ }
+
+    activateListeners(html) {
         super.activateListeners(html);
-        const parent = this;
-        // --- General settings ---
-        html.find("input[id=tuiTargetName]").on('change', event =>       { this.setSettings('TargetName',event.target.value); this.restart = true; });
-        html.find("input[id=tuiDeselect]").on('change', event =>         { this.setSettings('deselect',event.target.checked); });
-        html.find("input[id=tuiMovementMarker]").on('change', event =>   { this.setSettings('movementMarker',event.target.checked); });
-        html.find("input[id=tuiTouchNavigation]").on('change', event =>   { this.setSettings('touchNavigation',event.target.checked); });
-        html.find("input[id=tuiNonOwned]").on('change', event =>         { this.setSettings('EnNonOwned',event.target.checked); });
-        html.find("input[id=tuiCollision]").on('change', event =>        { this.setSettings('collisionPrevention',event.target.checked); });
-        html.find("input[id=tuiHideDisplay]").on('change', event =>      { this.setSettings('HideElements',event.target.checked); this.restart = true; });
-        html.find("input[id=tuiBlockInteraction]").on('change', event => { parent.blockInteraction = event.target.checked; });
 
+        // Generic settings: <input data-setting="key">
+        html.find("[data-setting]").on("change", async ev => {
+            const el = ev.currentTarget;
+            const key = el.dataset.setting;
+            let value = el.type === "checkbox" ? el.checked : el.value;
+            if (NUMBER_SETTINGS.has(key)) value = Number(value);
+            html.find(`[data-setting="${key}"]`).not(el).val(value);
+            if (key === "TargetName" || key === "HideElements") this.restart = true;
+            await this.setSettings(key, value);
+        });
 
-         // --- Touch settings ---
-         html.find("select[id=tuiTapMode]").on('change', event =>         { this.setSettings('tapMode',event.target.value); });
-         html.find("input[id=tuiTouchTimeout]").on('change', event => {
-             const val = event.target.value;
-             html.find("input[id=tuiTouchTimeout]")[0].value = val;
-             html.find("input[id=tuiTouchTimeoutNumber]")[0].value = val;
-             this.setSettings('touchTimeout',val);
-         });
-         html.find("input[id=tuiTouchTimeoutNumber]").on('change', event => {
-             const val = event.target.value;
-             html.find("input[id=tuiTouchTimeout]")[0].value = val;
-             html.find("input[id=tuiTouchTimeoutNumber]")[0].value = val;
-             this.setSettings('touchTimeout',val);
-         });
-         html.find("input[id=tuiTapTimeout]").on('change', event => {
-             const val = event.target.value;
-             html.find("input[id=tuiTapTimeout]")[0].value = val;
-             html.find("input[id=tuiTapTimeoutNumber]")[0].value = val;
-             this.setSettings('tapTimeout',val);
-         });
-         html.find("input[id=tuiTapTimeoutNumber]").on('change', event => {
-             const val = event.target.value;
-             html.find("input[id=tuiTapTimeout]")[0].value = val;
-             html.find("input[id=tuiTapTimeoutNumber]")[0].value = val;
-             this.setSettings('tapTimeout',val);
-         });
-         html.find("input[id=tuiTouchScaleX]").on('change', event => {
-             html.find("input[id=tuiTouchScaleXNumber]")[0].value = event.target.value;
-             this.setSettings('touchScaleX', event.target.value);
-         });
-         html.find("input[id=tuiTouchScaleXNumber]").on('change', event => {
-             html.find("input[id=tuiTouchScaleX]")[0].value = event.target.value;
-             this.setSettings('touchScaleX', event.target.value);
-         });
-         html.find("input[id=tuiTouchScaleY]").on('change', event => {
-             html.find("input[id=tuiTouchScaleYNumber]")[0].value = event.target.value;
-             this.setSettings('touchScaleY', event.target.value);
-         });
-         html.find("input[id=tuiTouchScaleYNumber]").on('change', event => {
-             html.find("input[id=tuiTouchScaleY]")[0].value = event.target.value;
-             this.setSettings('touchScaleY', event.target.value);
-         });
-         html.find("input[id=tuiTouchZoomFactor]").on('change', event => {
-             html.find("input[id=tuiTouchZoomFactorNumber]")[0].value = event.target.value;
-             this.setSettings('zoomFactor', event.target.value);
-         });
-         html.find("input[id=tuiTouchZoomFactorNumber]").on('change', event => {
-             html.find("input[id=tuiTouchZoomFactor]")[0].value = event.target.value;
-             this.setSettings('zoomFactor', event.target.value);
-         });
-         html.find("input[id=tuiTouchRotationThreshold]").on('change', event => {
-             html.find("input[id=tuiTouchRotationThresholdNumber]")[0].value = event.target.value;
-             this.setSettings('rotationThreshold', event.target.value);
-         });
-         html.find("input[id=tuiTouchRotationThresholdNumber]").on('change', event => {
-             html.find("input[id=tuiTouchRotationThreshold]")[0].value = event.target.value;
-             this.setSettings('rotationThreshold', event.target.value);
-         });
+        // Object settings (quality / generator): <input data-object="qualitySettings" data-key="pitch">
+        html.find("[data-object]").on("change", async ev => {
+            const el = ev.currentTarget;
+            const obj = { ...game.settings.get(moduleName, el.dataset.object) };
+            obj[el.dataset.key] = el.type === "checkbox" ? el.checked : Number(el.value);
+            await this.setSettings(el.dataset.object, obj);
+            if (el.dataset.object === "qualitySettings") this.render(false);
+        });
 
-         // --- Pattern Setup settings, more in buildPatternTable() ---
-        html.find("button[name='addPatternConfig']").on('click', async event => {
-            this.patternSettings.push(
-                new PatternTamplate([{x:0,y:0},{x:0,y:0},{x:0,y:0}],-1)
-            )
-            await this.setSettings('patternSetup',this.patternSettings);
-            this.buildPatternTable();
-        })
+        // Calibration ruler: live preview while dragging
+        html.find("input[name=pxPerMmRange]").on("input", ev => {
+            const v = Number(ev.currentTarget.value);
+            html.find(".tui-ruler-bar").css("width", `${Math.round(100 * v)}px`);
+            html.find("input[name=pxPerMmNumber]").val(v.toFixed(3));
+        });
+        html.find("input[name=pxPerMmRange], input[name=pxPerMmNumber]").on("change", async ev => {
+            await this.setSettings("pxPerMm", Number(ev.currentTarget.value));
+            this.render(false);
+        });
+        html.find("[data-action=resetCalibration]").on("click", async () => { await this.setSettings("pxPerMm", 0); this.render(false); });
+        html.find("[data-action=touchTest]").on("click", () => overlay.openTest());
 
- 
-    }
+        // Pattern table
+        html.find("[data-pattern-field]").on("change", async ev => {
+            const el = ev.currentTarget;
+            const index = Number(el.closest("[data-index]").dataset.index);
+            const field = el.dataset.patternField;
+            const list = this.patterns;
+            list[index][field] = field === "name" ? el.value : Number(el.value);
+            await this.savePatterns(list);
+        });
+        html.find("[data-action=addPattern]").on("click", async () => {
+            const list = this.patterns;
+            const nextId = list.reduce((m, p) => Math.max(m, Number(p.id) || 0), 0) + 1;
+            list.push({ ...makeTemplate([{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }], { id: nextId }), sides: [0, 0, 0] });
+            await this.savePatterns(list);
+        });
+        html.find("[data-action=deletePattern]").on("click", async ev => {
+            const index = Number(ev.currentTarget.closest("[data-index]").dataset.index);
+            const list = this.patterns;
+            const p = list[index];
+            const ok = await Dialog.confirm({
+                title: game.i18n.localize("TUI-VTT.Config.Delete"),
+                content: `<p>${game.i18n.format("TUI-VTT.Config.DeleteConfirm", { id: p.id })}</p>`
+            });
+            if (!ok) return;
+            list.splice(index, 1);
+            await this.savePatterns(list);
+        });
+        html.find("[data-action=recordPattern]").on("click", ev => {
+            const index = Number(ev.currentTarget.closest("[data-index]").dataset.index);
+            this.recordPattern(index);
+        });
 
-    
+        // Import / export (e.g. from the Blender token generator)
+        html.find("[data-action=exportPatterns]").on("click", () => {
+            const save = foundry.utils?.saveDataToFile ?? globalThis.saveDataToFile;
+            save(JSON.stringify({ module: moduleName, version: 1, patterns: this.patterns }, null, 2), "application/json", "tui-vtt-patterns.json");
+        });
+        html.find("[data-action=importPatterns]").on("click", () => {
+            const input = document.createElement("input");
+            input.type = "file";
+            input.accept = ".json,application/json";
+            input.addEventListener("change", async () => {
+                const file = input.files?.[0];
+                if (!file) return;
+                try {
+                    const n = await this.importPatterns(JSON.parse(await file.text()));
+                    ui.notifications.info(game.i18n.format("TUI-VTT.Config.Imported", { n }));
+                } catch (err) {
+                    console.error("TUI-VTT |", err);
+                    ui.notifications.error(game.i18n.localize("TUI-VTT.Config.ImportFailed"));
+                }
+            });
+            input.click();
+        });
 
-    async setSettings(settingId,val,refresh=false) {
-        const sett = game.settings.settings.get(`${moduleName}.${settingId}`);
-        if (sett.scope == 'client' || game.user.isGM)
-            return await game.settings.set(moduleName,settingId,val);
-        else {
-            const payload = {
-                msgType: "setSettings",
-                settingId,
-                value: val
-            }
-            game.socket.emit(`module.tui_vtt`, payload);
-        }
+        // Generator
+        html.find("[data-action=generate]").on("click", () => {
+            const o = { ...DEFAULT_GENERATOR, ...game.settings.get(moduleName, "generatorSettings"), seed: Math.floor(Math.random() * 1e9) };
+            this.generated = generatePatterns(o);
+            if (!this.generated.length) ui.notifications.warn(game.i18n.localize("TUI-VTT.Generator.None"));
+            this.render(false);
+        });
+        html.find("[data-action=addGenerated]").on("click", async () => {
+            const list = this.patterns;
+            let nextId = list.reduce((m, p) => Math.max(m, Number(p.id) || 0), 0) + 1;
+            for (const t of this.generated) list.push({ ...t, id: nextId++ });
+            await this.savePatterns(list);
+            ui.notifications.info(game.i18n.format("TUI-VTT.Generator.Added", { n: this.generated.length }));
+        });
+        html.find("[data-action=downloadSvg]").on("click", () => {
+            const g = { ...DEFAULT_GENERATOR, ...game.settings.get(moduleName, "generatorSettings") };
+            const source = this.generated.length ? this.generated : this.patterns.filter(p => p.sides.every(s => s > 0));
+            const svg = patternsToSvg(source, { markerDiameter: g.markerDiameter, baseDiameter: Math.ceil(g.maxSide * 1.25) });
+            const save = foundry.utils?.saveDataToFile ?? globalThis.saveDataToFile;
+            save(svg, "image/svg+xml", "tui-vtt-patterns.svg");
+        });
     }
 
     /**
-     * Build the table for the Pattern data
+     * Import patterns from JSON: an array or {patterns: [...]}. Entries need an id and either
+     * vertices (mm, screen frame) or three side lengths. Patterns with the same id are replaced.
      */
-    buildPatternTable() {
-        let html = '';
-        for (let i=0; i<this.patternSettings.length; i++) {
-            const pattern = this.patternSettings[i];
-            html += `
-            <div style="display:flex; width:100%">
-                <input type="number" name="tuiPatternID" style="width:10%; margin-right:0.5%" id="tuiPatternID-${i}" value="${pattern.id}">
-                <input type="text" name="tuiRotation" style="width:40%; margin-right:0.5%" id="tuiRotation-${i}" value="${pattern.sideLengthsRounded}">
-                <input type="number" name="tuidetectionThreshold" style="width:40%; margin-right:5%" id="tuidetectionThreshold-${i}" value="${pattern.detectionThreshold}">
-                <button type="button" name="tuiSetPatternBtn" style="width:5%; margin-right:2.5%" id="tuiSetPatternBtn-${i}"><i class="fas fa-table"></i></button>
-                <button type="button" name="tuiDeletePatternBtn" style="width:5%" id="tuiDeletePatternBtn-${i}"><i class="fas fa-trash"></i></button>
-            </div>
-            `
+    async importPatterns(data) {
+        const entries = Array.isArray(data) ? data : data?.patterns;
+        if (!Array.isArray(entries)) throw new Error("No patterns array");
+        const list = this.patterns;
+        let n = 0;
+        for (const e of entries) {
+            const id = Number(e?.id);
+            if (!Number.isFinite(id) || id < 0) continue;
+            const extra = { id, name: String(e.name ?? ""), tolerance: Number(e.tolerance) > 0 ? Number(e.tolerance) : 3, rotationOffset: Number(e.rotationOffset) || 0, source: e.source ?? "imported" };
+            let t = null;
+            const v = e.vertices;
+            if (Array.isArray(v) && v.length === 3 && v.every(p => Number.isFinite(Number(p?.x)) && Number.isFinite(Number(p?.y)))) {
+                t = makeTemplate(v.map(p => ({ x: Number(p.x), y: Number(p.y) })), extra);
+            } else if (Array.isArray(e.sides) && e.sides.length === 3 && e.sides.every(x => Number(x) > 0)) {
+                t = templateFromSides(e.sides.map(Number), extra);
+            }
+            if (!t || t.sides.some(x => !(x > 0))) continue;
+            const i = list.findIndex(p => Number(p.id) === id);
+            if (i >= 0) list[i] = t; else list.push(t);
+            n++;
         }
-       
-        const tableElement = document.getElementById('tuiPatternList');
-        tableElement.innerHTML = html;
+        await this.savePatterns(list);
+        return n;
+    }
 
-        for (let elmnt of document.getElementsByName('tuiPatternID')) 
-            elmnt.addEventListener('change', event => {
-                const targetId = (event.target.id ? event.target.id : event.target.parentElement.id).replace('tuiPatternID-', '');
-                this.patternSettings[targetId].id = event.target.value;
-                this.setSettings('patternSetup',this.patternSettings);
-            })
-        for (let elmnt of document.getElementsByName('tuiRotation')) 
-            elmnt.addEventListener('change', event => {
-                const targetId = (event.target.id ? event.target.id : event.target.parentElement.id).replace('tuiRotation-', '');
-                this.patternSettings[targetId].rotationAngle = event.target.value;
-                this.setSettings('patternSetup',this.patternSettings);
-            })
-        for (let elmnt of document.getElementsByName('tuidetectionThreshold')) 
-            elmnt.addEventListener('change', event => {
-                const targetId = (event.target.id ? event.target.id : event.target.parentElement.id).replace('tuidetectionThreshold-', '');
-                this.patternSettings[targetId].detectionThreshold = event.target.value;
-                this.setSettings('patternSetup',this.patternSettings);
-            })
-        for (let elmnt of document.getElementsByName('tuiSetPatternBtn')) 
-            elmnt.addEventListener('click', async event => {
-                
-                const targetId = (event.target.id ? event.target.id : event.target.parentElement.id).replace('tuiSetPatternBtn-', '');
-                const id = this.patternSettings[targetId].id;
-                const input = await waitForPatternTouchs(id, this.patternSettings[targetId].detectionThreshold);
-                if(input.id !== id) return;
-                this.patternSettings[targetId] = input; // Here, "this" might not refer to the correct object
-                this.setSettings('patternSetup', this.patternSettings);
-                this.buildPatternTable();
+    async savePatterns(list) {
+        await this.setSettings("patternSetup", list.map(p => ({ ...p })));
+        this.render(false);
+    }
 
-            })
-        for (let elmnt of document.getElementsByName('tuiDeletePatternBtn')) 
-            elmnt.addEventListener('click', async event => {
-                const targetId = (event.target.id ? event.target.id : event.target.parentElement.id).replace('tuiDeletePatternBtn-', '');
-                this.patternSettings.splice(targetId,1)
-                await this.setSettings('patternSetup',this.patternSettings);
-                this.buildPatternTable();
-            })
+    /**
+     * Record a pattern: the mini stands still on the screen while 60 samples are averaged.
+     * Recognition is suspended meanwhile so the mini is never claimed by an existing pattern.
+     */
+    recordPattern(index) {
+        const list = this.patterns;
+        const target = list[index];
+        const recorder = new PatternRecorder({ samples: 60 });
+        const finish = async (result) => {
+            recording.active = false;
+            recording.onFrame = null;
+            clearInterval(timer);
+            ov.close();
+            tracker.clear();
+            if (!result) return;
+            const fresh = this.patterns;
+            const i = fresh.findIndex(p => Number(p.id) === Number(target.id));
+            const merged = { ...result, id: target.id, name: target.name ?? "", rotationOffset: target.rotationOffset ?? 0, source: "recorded" };
+            if (i >= 0) fresh[i] = merged; else fresh.push(merged);
+            await this.savePatterns(fresh);
+            ui.notifications.info(game.i18n.format("TUI-VTT.Record.Done", { id: target.id, sides: merged.sides.map(s => s.toFixed(1)).join(" / "), tol: merged.tolerance }));
+        };
+        const ov = new RecordingOverlay({ title: game.i18n.format("TUI-VTT.Record.Title", { id: target.id }), onCancel: () => finish(null) });
+        let points = [];
+        let stableSince = null;
+        recording.active = true;
+        recording.onFrame = pts => { points = pts; };
+        const timer = setInterval(() => {
+            const k = getPxPerMm();
+            if (points.length !== 3) {
+                stableSince = null;
+                ov.update({ points, pxPerMm: k, progress: recorder.progress, message: game.i18n.format("TUI-VTT.Record.Place", { n: points.length }) });
+                return;
+            }
+            stableSince ??= performance.now();
+            if (performance.now() - stableSince < 300) {
+                ov.update({ points, pxPerMm: k, progress: recorder.progress, message: game.i18n.localize("TUI-VTT.Record.Hold") });
+                return;
+            }
+            recorder.add(points);
+            const r = recorder.result();
+            ov.update({
+                points, pxPerMm: k, progress: recorder.progress,
+                message: game.i18n.localize("TUI-VTT.Record.Hold"),
+                stats: `${r.sides.map(s => s.toFixed(1)).join(" / ")} mm · ±${recorder.jitter().toFixed(2)} mm`
+            });
+            if (recorder.done) finish(recorder.result());
+        }, 33);
+    }
+
+    async setSettings(settingId, val) {
+        const sett = game.settings.settings.get(`${moduleName}.${settingId}`);
+        if (sett.scope == "client" || game.user.isGM) return await game.settings.set(moduleName, settingId, val);
+        game.socket.emit(`module.${moduleName}`, { msgType: "setSettings", settingId, value: val });
+    }
+
+    async close(options) {
+        if (this.restart) {
+            game.socket.emit(`module.${moduleName}`, { msgType: "refresh" });
+            window.location.reload();
+        }
+        return super.close(options);
     }
 }
+
+export { DEFAULT_PX_PER_MM };

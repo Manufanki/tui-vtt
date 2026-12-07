@@ -22,8 +22,10 @@ export class PatternFlags {
         let vFlag = this.#PatternFlags(pToken);
         
         if (vFlag) {
-            if (vFlag.hasOwnProperty(cPatternIdF) && (typeof vFlag.PatternIdFlag == "number")) {
-                return vFlag.PatternIdFlag;
+            if (vFlag.hasOwnProperty(cPatternIdF)) {
+                const value = vFlag.PatternIdFlag;
+                // AppV2 forms may store numbers as strings; empty means "no pattern"
+                if (value !== "" && value !== null && Number.isFinite(Number(value))) return Number(value);
             }
         }
         

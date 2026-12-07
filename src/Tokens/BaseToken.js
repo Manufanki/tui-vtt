@@ -1,5 +1,6 @@
 import { moduleName } from "../../tui-vtt.js";
 import { tokenMarker, findToken, debug, compatibleCore, findTokenById } from "../Misc/misc.js";
+import { gridCenter, refreshVision, tokenCenter } from "../Misc/compat.js";
 
 export class BaseToken{
     constructor(id, token = undefined) {
@@ -30,8 +31,7 @@ export class BaseToken{
             if (Math.abs(coords.x-this.token.data.x) < 5 && Math.abs(coords.y-this.token.data.y) < 5) return;
         }
 
-        let cp = canvas.grid.getCenter(coords.x+canvas.dimensions.size/2,coords.y+canvas.dimensions.size/2);
-        let currentPos = {x:cp[0], y:cp[1]};
+        let currentPos = gridCenter(coords.x+canvas.dimensions.size/2,coords.y+canvas.dimensions.size/2);
 
         let collision = false;
         if (this.previousPosition == undefined) 
@@ -132,7 +132,7 @@ export class BaseToken{
         if(this.token != undefined)
         {
             this.token.refresh();
-            this.token.updateSource({noUpdateFog: false});
+            refreshVision(this.token);
             debug('moveToken',`Token: ${this.token.name}, Move to: (${coords.x}, ${coords.y})`)
         }
 
@@ -167,7 +167,11 @@ export class BaseToken{
      */
     checkCollision(token,origin,destination) {
         if (compatibleCore('10.0')) {
-            return token.checkCollision(destination, {origin:origin});
+            try {
+                return !!token.checkCollision(destination, {origin:origin, type:"move", mode:"any"});
+            } catch (e) {
+                return false;
+            }
         }
         else {
             // Create a Ray for the attempted move
@@ -215,7 +219,7 @@ export class BaseToken{
     findNearestEmptySpace(coords) {
         const spacer = (compatibleCore('10.0') ? canvas.scene.gridType : canvas.scene.data.gridType) === CONST.GRID_TYPES.SQUARE ? 1.41 : 1;
         //If space is already occupied
-        if (findToken(this.token.getCenter(coords.x,coords.y),(spacer * Math.min(canvas.grid.w, canvas.grid.h))/2,this.token) != undefined) {
+        if (findToken({x:coords.x+this.token.w/2, y:coords.y+this.token.h/2},(spacer * Math.min(canvas.grid.w, canvas.grid.h))/2,this.token) != undefined) {
             ui.notifications.warn("Material Plane: "+game.i18n.localize("tui-vtt.Notifications.SpaceOccupied"));
             let ray = new Ray({x: this.originPosition.x, y: this.originPosition.y}, {x: coords.x, y: coords.y});
 
@@ -252,8 +256,8 @@ export class BaseToken{
             }
             for (let i=gridPositions.length-1; i>=0; i--) {
                 const position = gridPositions[i];
-                const centeredPosition = this.token.getCenter(position.x,position.y);
-                if (this.checkCollision(this.token,this.token.getCenter(coords.x,coords.y),centeredPosition)) {
+                const centeredPosition = {x:position.x+this.token.w/2, y:position.y+this.token.h/2};
+                if (this.checkCollision(this.token,{x:coords.x+this.token.w/2, y:coords.y+this.token.h/2},centeredPosition)) {
                     continue;
                 }
                 if (findToken(centeredPosition,(spacer * Math.min(canvas.grid.w, canvas.grid.h))/2,this.token) == undefined) {
@@ -270,10 +274,27 @@ export class BaseToken{
      /**
      * Calculate the difference between the old coordinates of the token and the last measured coordinates, and move the token there
      */
+    /**
+     * Abort a drag without moving the token (e.g. the touch turned out to be a leg of a mini)
+     */
+    cancel(){
+        this.isMoving = false;
+        if (this.token != undefined && this.originPosition != undefined) {
+            this.token.document.x = this.originPosition.x;
+            this.token.document.y = this.originPosition.y;
+            this.token.refresh();
+            refreshVision(this.token);
+            if (game.settings.get(moduleName,'deselect')) this.token.release();
+        }
+        this.token = undefined;
+        this.marker.hide();
+    }
+
     async dropToken(){
         this.isMoving = false;
         //If no token is controlled, return
         if (this.token == undefined) return false;
+        if (this.currentPosition == undefined) this.currentPosition = tokenCenter(this.token);
         
         //this.moveToken(this.currentPosition)
         let newCoords = {
@@ -314,7 +335,7 @@ export class BaseToken{
         }
         //Release token, if setting is enabled
         if (this.token != undefined){
-            this.token.release();
+            if (game.settings.get(moduleName,'deselect')) this.token.release();
             this.token = undefined;
         }
         
@@ -326,7 +347,7 @@ export class BaseToken{
         let payload = {
             "msgType": "moveToken",
             "senderId": game.user.id, 
-            "receiverId": game.data.users.find(users => users.role == 4)._id, 
+            "receiverId": game.users.activeGM?.id ?? game.users.find(u => u.isGM && u.active)?.id, 
             "tokenId": token.id,
             "newCoords": coords,
             "rotation" : token.document.rotation
@@ -337,7 +358,7 @@ export class BaseToken{
         let payload = {
             "msgType": "updateTokenPosition",
             "senderId": game.user.id, 
-            "receiverId": game.data.users.find(users => users.role == 4)._id, 
+            "receiverId": game.users.activeGM?.id ?? game.users.find(u => u.isGM && u.active)?.id, 
             "tokenId": token.id,
             "newCoords": coords,
             "rotation" : token.document.rotation

@@ -1,0 +1,9 @@
+{
+  "name": "tui-vtt",
+  "private": true,
+  "type": "module",
+  "description": "Dev-only: lets node run the framework-free pattern code in src/Pattern for tests.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

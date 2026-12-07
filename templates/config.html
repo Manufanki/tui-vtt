@@ -1,405 +1,192 @@
-<form autocotuilete="off" onsubmit="event.preventDefault()">
-    <style>
-        .tuiConfigTab {
-            overflow: hidden;
-            display:flex;
-        }
+<form class="tui-config" autocomplete="off" onsubmit="event.preventDefault()">
+    <nav class="tabs sheet-tabs tui-tabs" data-group="primary">
+        <a class="item" data-tab="patterns"><i class="fas fa-fingerprint"></i> {{localize "TUI-VTT.Config.PatternSetup"}}
+            {{#if problemCount}}<span class="tui-badge warn">{{problemCount}}</span>{{/if}}</a>
+        <a class="item" data-tab="generator"><i class="fas fa-dice-d20"></i> {{localize "TUI-VTT.Config.Generator"}}</a>
+        <a class="item" data-tab="screen"><i class="fas fa-ruler-combined"></i> {{localize "TUI-VTT.Config.Screen"}}</a>
+        <a class="item" data-tab="touch"><i class="fas fa-hand-pointer"></i> {{localize "TUI-VTT.Config.Touch"}}</a>
+        <a class="item" data-tab="general"><i class="fas fa-cog"></i> {{localize "TUI-VTT.Config.General"}}</a>
+    </nav>
 
-        .tuiConfigTab button {
-            background-color: #ccc;
-            float: left;
-            border: 1px solid black;
-            outline: none;
-            cursor: pointer;
-            transition: 0.3s;
-            border-radius: 5px 5px 0px 0px;
-        }
+    <section class="tui-content">
 
-        .tuiConfigTab button:hover {
-            background-color: #ddd;
- 
-        }
+        <!-- ============================ PATTERNS ============================ -->
+        <div class="tab" data-tab="patterns" data-group="primary">
+            <p class="tui-hint">{{localize "TUI-VTT.Config.PatternSetup_Hint"}}</p>
 
-        .tuiConfigTab button.active {
-            background-color: inherit;
-            border: 1px solid black;
-            border-bottom: none;
-        }
-
-        .tuiConfigTabContent {
-            padding: 6px 12px;
-            border: 1px solid black;
-            border-top: none;
-            max-height: 700px;
-            overflow: auto;
-        } 
-
-        .tuiConfigFormElements{
-            width: 100%;
-            display: flex;
-            margin-bottom: 1px;
-            align-items: center;
-        }
-
-        .tuiConfigFormElements label {
-            width: 50%;
-        }
-
-        .tuiConfigFormElements .tuiConfigFormVal,
-        .tuiConfigFormElements .tuiConfigFormValRange,
-        .tuiConfigFormElements .tuiConfigFormBtn {
-            position: relative;
-            display: flex;
-            justify-content: flex-end;
-            width: 50%;
-        }
-
-        .tuiConfigFormElements .tuiConfigFormVal input[type='text'],
-        .tuiConfigFormElements .tuiConfigFormVal input[type='number'],
-        .tuiConfigFormElements .tuiConfigFormVal select,
-        .tuiConfigFormElements .tuiConfigFormValRange input[type='range'] {
-            flex-grow: 4;
-        }
-
-        .tuiConfigFormElements .tuiConfigFormValRange input[type='number'] {
-            width: 25%;
-            margin-left: 5px;
-        }
-
-        .tuiConfigFormElements .tuiConfigFormBtn button {
-            width: 100%;
-            margin-left: 5px;
-        }
-
-        .tuiConfigFormElements .tuiConfigFormBtn select {
-            min-width: 50%;
-            transform: translateY(10%);
-        }
-        
-        .tuiConfigNotes {
-            font-size: 0.85em;
-            font-style: italic;
-            color: grey;
-            margin-bottom: 5px;
-        }
-        
-        .tuiNotes {
-            font-size: 0.9em;
-            color: black;
-            margin-bottom: 5px;
-        }
-
-        table, th, td {
-          border: 1px solid black;
-        }
-        canvas {
-            border: 2px solid rgb(151, 149, 149);
-        }
-        .expandable {
-            cursor: pointer;
-        }
-        .collapsed {
-            display:none;
-        }
-        .expandableIcon {
-            border: none;
-        }
-
-        .settings {
-            display:flex; 
-            width:100%;
-        }
-        .settings label {
-            margin-right: auto;
-        }
-        .settings labelRight {
-            margin-left: auto;
-        }
-        .settings input[type="range"] {
-            width: 40%;
-        }
-        .settings input[type="text"] {
-            width: 10%;
-        }
-        .settings input[type="number"] {
-            width: 10%;
-        }
-        .settings input[type="checkbox"] {
-            margin-left: auto;
-        }
-        .settings select {
-            width: 25%;
-        }
-
-        .tuiConfigColumn {
-            float: left;
-            width: 48%;
-            margin: 1%;
-        }
-
-        .tuiConfigColumnLeft {
-            height: 425px;
-            overflow: auto;
-        }
-
-        .tuiConfigColumn  label {
-            width: 35%;
-        }
-
-        .tuiConfigColumn .tuiConfigFormVal,
-        .tuiConfigColumn .tuiConfigFormValRange,
-        .tuiConfigColumn .tuiConfigFormBtn {
-            width: 65%;
-        }
-
-        /* Clear floats after the columns */
-        .tuiConfigRow:after {
-            content: "";
-            display: table;
-            clear: both;
-        }
-
-
-        .tuiPatternTableId {
-            flex: 0 0 10%;
-        }
-        .tuiPatternTableLink {
-            text-align: center;
-            flex: 0 0 30%;
-        }
-        header.tuiPatternTableHeader {
-            background: rgba(0, 0, 0, 0.5);
-            width: 100%;
-            padding: 5px;
-            border: 1px solid #191813;
-            text-align: left;
-            font-weight: bold;
-            color: #f0f0e0;
-            font-weight: bold;
-            text-shadow: 1px 1px #000;
-        }
-        
-
-    </style>
-
-
-
-    <script>
-        function openTab(evt, tabName) {
-            // Declare all variables
-            var i, tabcontent, tablinks;
-
-            // Get all elements with class="tabcontent" and hide them
-            tabcontent = document.getElementsByClassName("tuiConfigTabContent");
-            for (i = 0; i < tabcontent.length; i++) {
-                tabcontent[i].style.display = "none";
-            }
-
-            // Get all elements with class="tablinks" and remove the class "active"
-            tablinks = document.getElementsByClassName("tuiConfigTabLinks");
-            for (i = 0; i < tablinks.length; i++) {
-                tablinks[i].className = tablinks[i].className.replace(" active", "");
-            }
-
-            // Show the current tab, and add an "active" class to the button that opened the tab
-            document.getElementById(tabName).style.display = "block";
-            evt.currentTarget.className += " active";
-
-            // Resize window height to autofit
-            document.getElementById('tui-vtt_Config').style.height='auto';
-        } 
-
-        for (let element of document.getElementsByClassName("expandable")) {
-            element.addEventListener("click",(event) => {
-                let thisElement = event.target;
-                if (event.target.className == "expandableIcon") thisElement = event.target.parentElement;
-                let nextElement = thisElement.nextElementSibling;
-                const collapse = nextElement.className == "collapsed" ? false : true;
-                nextElement.className = collapse ? "collapsed" : "";
-                //thisElement.children[0].src = collapse ? "modules/TUI-VTT/img/right.png" : "modules/TUI-VTT/img/down.png";
-            })
-        }
-
-        setTimeout(()=>{document.getElementById('tui-vtt_Config').style.height='auto';},10);
-
-    </script>
-
-    <div class="tuiConfigTab">
-        <button type="button" class="tuiConfigTabLinks active" onclick="openTab(event, 'tuiConfigGeneral')">{{localize "TUI-VTT.Config.General"}}</button>
-        <button type="button" class="tuiConfigTabLinks" onclick="openTab(event, 'tuiConfigTouch')">{{localize "TUI-VTT.Config.Touch"}}</button>
-        <button type="button" class="tuiConfigTabLinks tuiBeta" onclick="openTab(event, 'tuiConfigPattern')">{{localize "TUI-VTT.Config.PatternSetup"}}</button>
-
-    </div>
-
-    <div id="tuiConfigGeneral" class="tuiConfigTabContent">
-
-        <p class="tuiNotes">{{localize "TUI-VTT.Config.General_Hint"}}</p>
-        <hr>
-
-        <!-- Target -->
-        <div class="tuiConfigFormElements">
-            <label for="tuiTargetName">{{localize "TUI-VTT.Config.TargetName"}}*</label>
-            <div class="tuiConfigFormVal">
-                <input type="text" id="tuiTargetName" value="{{targetName}}">
+            {{#if patternCount}}
+            <div class="tui-pattern-head">
+                <span></span>
+                <span>{{localize "TUI-VTT.Config.TemplateId"}}</span>
+                <span>{{localize "TUI-VTT.Config.Name"}}</span>
+                <span>{{localize "TUI-VTT.Config.Sides"}}</span>
+                <span title="{{localize 'TUI-VTT.Config.Tolerance_Hint'}}">{{localize "TUI-VTT.Config.Tolerance"}}</span>
+                <span title="{{localize 'TUI-VTT.Config.Rotation_Hint'}}">{{localize "TUI-VTT.Config.Rotation"}}</span>
+                <span></span>
             </div>
-        </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.TargetName_Hint"}}</p>
-
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.MovementMethod_Hint"}}</p>
-
-        <!-- Deselect Token After Drop -->
-        <div class="tuiConfigFormElements">
-            <label for="tuiDeselect">{{localize "TUI-VTT.Config.Deselect"}}</label>
-            <div class="tuiConfigFormVal">
-                <input type="checkbox" id="tuiDeselect" {{#if deselect}}checked{{/if}}>
+            {{/if}}
+            <ol class="tui-pattern-list">
+                {{#each patterns}}
+                <li class="tui-pattern {{level}}" data-index="{{index}}">
+                    <div class="tui-preview">{{{preview}}}</div>
+                    <input type="number" min="0" step="1" data-pattern-field="id" value="{{id}}">
+                    <input type="text" data-pattern-field="name" value="{{name}}" placeholder="{{localize 'TUI-VTT.Config.NamePlaceholder'}}">
+                    <div class="tui-sides">
+                        <span>{{sides}} <small>mm</small></span>
+                        <small class="tui-linked {{#unless linkedCount}}none{{/unless}}">
+                            <i class="fas fa-link"></i> {{#if linkedCount}}{{linked}}{{else}}{{localize "TUI-VTT.Config.NoLinkedToken"}}{{/if}}
+                        </small>
+                    </div>
+                    <input type="number" min="0.5" max="15" step="0.1" data-pattern-field="tolerance" value="{{tolerance}}">
+                    <input type="number" min="-180" max="180" step="1" data-pattern-field="rotationOffset" value="{{rotationOffset}}">
+                    <div class="tui-actions">
+                        <button type="button" data-action="recordPattern" title="{{localize 'TUI-VTT.Config.Record_Hint'}}"><i class="fas fa-circle-dot"></i> {{localize "TUI-VTT.Config.Record"}}</button>
+                        <button type="button" class="tui-icon" data-action="deletePattern" title="{{localize 'TUI-VTT.Config.Delete'}}"><i class="fas fa-trash"></i></button>
+                    </div>
+                    {{#if issues.length}}
+                    <ul class="tui-issues">
+                        {{#each issues}}<li class="{{level}}"><i class="fas {{#ifCond level 'error'}}fa-circle-xmark{{else}}fa-triangle-exclamation{{/ifCond}}"></i> {{message}}</li>{{/each}}
+                    </ul>
+                    {{/if}}
+                </li>
+                {{/each}}
+            </ol>
+            {{#unless patternCount}}
+            <div class="tui-empty">
+                <i class="fas fa-fingerprint"></i>
+                <p>{{localize "TUI-VTT.Config.NoPatterns"}}</p>
             </div>
-        </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.Deselect_Hint"}}</p>
-
-        <!-- Hide Display Elements -->
-        <div class="tuiConfigFormElements">
-            <label for="tuiMovementMarker">{{localize "TUI-VTT.Config.MovementMarker"}}</label>
-            <div class="tuiConfigFormVal">
-                <input type="checkbox" id="tuiMovementMarker" {{#if movementMarker}}checked{{/if}}>
+            {{/unless}}
+            <div class="tui-row-buttons">
+                <button type="button" data-action="addPattern"><i class="fas fa-plus"></i> {{localize "TUI-VTT.Config.AddPattern"}}</button>
+                <button type="button" data-action="touchTest"><i class="fas fa-hand-pointer"></i> {{localize "TUI-VTT.Config.TouchTest"}}</button>
+                <button type="button" data-action="downloadSvg"><i class="fas fa-print"></i> {{localize "TUI-VTT.Config.PrintSheet"}}</button>
             </div>
-        </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.MovementMarker_Hint"}}</p>
-        
-        <!-- Allow Navigation -->
-        <div class="tuiConfigFormElements">
-            <label for="tuiTouchNavigation">{{localize "TUI-VTT.Config.TouchNavigation"}}</label>
-            <div class="tuiConfigFormVal">
-                <input type="checkbox" id="tuiTouchNavigation" {{#if touchNavigation}}checked{{/if}}>
+            <div class="tui-row-buttons">
+                <button type="button" data-action="importPatterns" title="{{localize 'TUI-VTT.Config.Import_Hint'}}"><i class="fas fa-file-import"></i> {{localize "TUI-VTT.Config.Import"}}</button>
+                <button type="button" data-action="exportPatterns"><i class="fas fa-file-export"></i> {{localize "TUI-VTT.Config.Export"}}</button>
             </div>
-        </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.TouchNavigation_Hint"}}</p>
 
-        <!-- Non Owned Movement -->
-        <div class="tuiConfigFormElements">
-            <label for="tuiNonOwned">{{localize "TUI-VTT.Config.NonownedMovement"}}</label>
-            <div class="tuiConfigFormVal">
-                <input type="checkbox" id="tuiNonOwned" {{#if nonOwnedMovement}}checked{{/if}}>
+            <details class="tui-details">
+                <summary>{{localize "TUI-VTT.Config.QualityChecks"}}</summary>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.QualityChecks_Hint"}}</p>
+                <div class="tui-grid">
+                    <label>{{localize "TUI-VTT.Generator.MinSide"}}</label><input type="number" step="0.5" data-object="qualitySettings" data-key="minSide" value="{{quality.minSide}}">
+                    <label>{{localize "TUI-VTT.Generator.MaxSide"}}</label><input type="number" step="0.5" data-object="qualitySettings" data-key="maxSide" value="{{quality.maxSide}}">
+                    <label>{{localize "TUI-VTT.Generator.MinSideStd"}}</label><input type="number" step="0.5" data-object="qualitySettings" data-key="minSideStd" value="{{quality.minSideStd}}">
+                    <label>{{localize "TUI-VTT.Generator.Pitch"}}</label><input type="number" step="0.5" data-object="qualitySettings" data-key="pitch" value="{{quality.pitch}}">
+                    <label>{{localize "TUI-VTT.Generator.MarkerDiameter"}}</label><input type="number" step="0.5" data-object="qualitySettings" data-key="markerDiameter" value="{{quality.markerDiameter}}">
+                </div>
+            </details>
+        </div>
+
+        <!-- ============================ GENERATOR ============================ -->
+        <div class="tab" data-tab="generator" data-group="primary">
+            <p class="tui-hint">{{localize "TUI-VTT.Generator.Hint"}}</p>
+            <div class="tui-grid">
+                <label>{{localize "TUI-VTT.Generator.MinSide"}}</label><input type="number" step="0.5" data-object="generatorSettings" data-key="minSide" value="{{generator.minSide}}">
+                <label>{{localize "TUI-VTT.Generator.MaxSide"}}</label><input type="number" step="0.5" data-object="generatorSettings" data-key="maxSide" value="{{generator.maxSide}}">
+                <label title="{{localize 'TUI-VTT.Generator.Distance_Hint'}}">{{localize "TUI-VTT.Generator.Distance"}}</label><input type="number" step="0.5" data-object="generatorSettings" data-key="distance" value="{{generator.distance}}">
+                <label>{{localize "TUI-VTT.Generator.MinSideStd"}}</label><input type="number" step="0.5" data-object="generatorSettings" data-key="minSideStd" value="{{generator.minSideStd}}">
+                <label>{{localize "TUI-VTT.Generator.Pitch"}}</label><input type="number" step="0.5" data-object="generatorSettings" data-key="pitch" value="{{generator.pitch}}">
+                <label>{{localize "TUI-VTT.Generator.MarkerDiameter"}}</label><input type="number" step="0.5" data-object="generatorSettings" data-key="markerDiameter" value="{{generator.markerDiameter}}">
+                <label title="{{localize 'TUI-VTT.Generator.Optimize_Hint'}}">{{localize "TUI-VTT.Generator.Optimize"}}</label><input type="checkbox" data-object="generatorSettings" data-key="optimize" {{checked generator.optimize}}>
             </div>
-        </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.NonownedMovement_Hint"}}</p>
-
-        <!-- Collision Prevention -->
-        <div class="tuiConfigFormElements">
-            <label for="tuiCollision">{{localize "TUI-VTT.Config.CollisionPrevention"}}</label>
-            <div class="tuiConfigFormVal">
-                <input type="checkbox" id="tuiCollision"  {{#if collision}}checked{{/if}}>
+            <div class="tui-row-buttons">
+                <button type="button" data-action="generate"><i class="fas fa-wand-magic-sparkles"></i> {{localize "TUI-VTT.Generator.Generate"}}</button>
             </div>
-        </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.CollisionPrevention_Hint"}}</p>
-
-        <!-- Hide Display Elements -->
-        <div class="tuiConfigFormElements">
-            <label for="tuiHideDisplay">{{localize "TUI-VTT.Config.HideDisplay"}}*</label>
-            <div class="tuiConfigFormVal">
-                <input type="checkbox" id="tuiHideDisplay"  {{#if hideElements}}checked{{/if}}>
+            {{#if generatedCount}}
+            <h3 class="tui-subhead">{{localize "TUI-VTT.Generator.Result"}} ({{generatedCount}})</h3>
+            <div class="tui-generated">
+                {{#each generated}}
+                <div class="tui-gen-card">{{{preview}}}<small>{{sides}}</small></div>
+                {{/each}}
             </div>
-        </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.HideDisplay_Hint"}}</p> -->
-        
-        <!-- Block Interaction -->
-        <div class="tuiConfigFormElements">
-            <label for="tuiBlockInteraction">{{localize "TUI-VTT.Config.BlockInteraction"}}</label>
-            <div class="tuiConfigFormVal">
-                <input type="checkbox" id="tuiBlockInteraction"  {{#if blockInteraction}}checked{{/if}}>
+            <div class="tui-row-buttons">
+                <button type="button" data-action="addGenerated"><i class="fas fa-plus"></i> {{localize "TUI-VTT.Generator.AddAll"}}</button>
+                <button type="button" data-action="downloadSvg"><i class="fas fa-print"></i> {{localize "TUI-VTT.Generator.Download"}}</button>
             </div>
+            {{/if}}
         </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.BlockInteraction_Hint"}}</p>
 
-    </div>    
-    <div id="tuiConfigTouch" class="tuiConfigTabContent" style="display: none">
-        
-        <p class="tuiNotes">{{localize "TUI-VTT.Config.Touch_Hint"}}</p>
-
-        <hr>
-
-        <!-- Touch Timeout -->
-        <div class="tuiConfigFormElements">
-            <label for="tuiTouchTimeout">{{localize "TUI-VTT.Config.TouchTimeout"}}</label>
-            <div class="tuiConfigFormValRange">
-                <input type="range" id="tuiTouchTimeout" min=10 max=5000 step=10 value={{touchTimeout}}>
-                <input type="number" id="tuiTouchTimeoutNumber" value={{touchTimeout}}>
+        <!-- ============================ SCREEN ============================ -->
+        <div class="tab" data-tab="screen" data-group="primary">
+            <div class="tui-screen-info">
+                <div><b>{{screen.maxTouch}}</b><small>{{localize "TUI-VTT.Screen.MaxTouch"}}</small></div>
+                <div><b>{{screen.maxMinis}}</b><small>{{localize "TUI-VTT.Screen.MaxMinis"}}</small></div>
+                <div><b>{{screen.css}}</b><small>{{localize "TUI-VTT.Screen.Css"}} (DPR {{screen.dpr}})</small></div>
+                <div><b>{{screen.size}}</b><small>{{localize "TUI-VTT.Screen.Size"}}</small></div>
             </div>
-        </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.TouchTimeout_Hint"}}</p>
+            {{#if screen.lowTouch}}<p class="tui-callout warn"><i class="fas fa-triangle-exclamation"></i> {{localize "TUI-VTT.Screen.LowTouch"}}</p>{{/if}}
 
-        <!-- Tap Timeout -->
-        <div class="tuiConfigFormElements">
-            <label for="tuiTapTimeout">{{localize "TUI-VTT.Config.TapTimeout"}}</label>
-            <div class="tuiConfigFormValRange">
-                <input type="range" id="tuiTapTimeout" min=10 max=5000 step=10 value={{tapTimeout}}>
-                <input type="number" id="tuiTapTimeoutNumber" value={{tapTimeout}}>
+            <h3 class="tui-subhead">{{localize "TUI-VTT.Screen.Calibration"}}</h3>
+            <p class="tui-hint">{{localize "TUI-VTT.Screen.Calibration_Hint"}}</p>
+            <div class="tui-ruler"><div class="tui-ruler-bar" style="width: {{rulerPx}}px"><span>100 mm</span></div></div>
+            <div class="tui-range">
+                <input type="range" name="pxPerMmRange" min="1" max="12" step="0.005" value="{{pxPerMm}}">
+                <input type="number" name="pxPerMmNumber" step="0.001" value="{{pxPerMm}}">
+                <span>px/mm</span>
+                <button type="button" class="tui-icon" data-action="resetCalibration" title="{{localize 'TUI-VTT.Screen.Reset'}}"><i class="fas fa-rotate-left"></i></button>
             </div>
+            {{#unless pxPerMmCalibrated}}<p class="tui-callout"><i class="fas fa-circle-info"></i> {{localize "TUI-VTT.Screen.NotCalibrated"}}</p>{{/unless}}
+
+            <h3 class="tui-subhead">{{localize "TUI-VTT.Screen.Alignment"}}</h3>
+            <div class="tui-setting"><label>{{localize "TUI-VTT.Config.ScaleX"}}</label>
+                <div class="tui-range"><input type="range" min="0.8" max="1.2" step="0.005" data-setting="touchScaleX" value="{{touchScaleX}}"><input type="number" step="0.005" data-setting="touchScaleX" value="{{touchScaleX}}"></div></div>
+            <div class="tui-setting"><label>{{localize "TUI-VTT.Config.ScaleY"}}</label>
+                <div class="tui-range"><input type="range" min="0.8" max="1.2" step="0.005" data-setting="touchScaleY" value="{{touchScaleY}}"><input type="number" step="0.005" data-setting="touchScaleY" value="{{touchScaleY}}"></div></div>
+            <p class="tui-hint">{{localize "TUI-VTT.Config.Scale_Hint"}}</p>
         </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.TapTimeout_Hint"}}</p>
 
-        <!-- X Scale -->
-        <div class="tuiConfigFormElements">
-            <label for="tuiTouchScaleX">{{localize "TUI-VTT.Config.ScaleX"}}</label>
-            <div class="tuiConfigFormValRange">
-                <input type="range" id="tuiTouchScaleX" min=0 max=2 step=0.01 value={{touchScaleX}}>
-                <input type="number" id="tuiTouchScaleXNumber" value={{touchScaleX}}>
-            </div>
+        <!-- ============================ TOUCH ============================ -->
+        <div class="tab" data-tab="touch" data-group="primary">
+            <h3 class="tui-subhead">{{localize "TUI-VTT.Config.Recognition"}}</h3>
+            <div class="tui-setting"><label>{{localize "TUI-VTT.Config.ConfirmMs"}}</label>
+                <div class="tui-range"><input type="range" min="0" max="400" step="10" data-setting="confirmMs" value="{{confirmMs}}"><input type="number" data-setting="confirmMs" value="{{confirmMs}}"></div>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.ConfirmMs_Hint"}}</p></div>
+            <div class="tui-setting"><label>{{localize "TUI-VTT.Config.GraceMs"}}</label>
+                <div class="tui-range"><input type="range" min="0" max="2000" step="50" data-setting="graceMs" value="{{graceMs}}"><input type="number" data-setting="graceMs" value="{{graceMs}}"></div>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.GraceMs_Hint"}}</p></div>
+            <div class="tui-setting check"><label>{{localize "TUI-VTT.Config.Smoothing"}}</label><input type="checkbox" data-setting="smoothing" {{checked smoothing}}>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.Smoothing_Hint"}}</p></div>
+            <div class="tui-setting check"><label>{{localize "TUI-VTT.Config.PatternRotation"}}</label><input type="checkbox" data-setting="patternRotation" {{checked patternRotation}}>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.PatternRotation_Hint"}}</p></div>
+            <div class="tui-setting check"><label>{{localize "TUI-VTT.Config.DebugOverlay"}}</label><input type="checkbox" data-setting="debugOverlay" {{checked debugOverlay}}>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.DebugOverlay_Hint"}}</p></div>
+
+            <h3 class="tui-subhead">{{localize "TUI-VTT.Config.Fingers"}}</h3>
+            <div class="tui-setting check"><label>{{localize "TUI-VTT.Config.FingerDrag"}}</label><input type="checkbox" data-setting="fingerDrag" {{checked fingerDrag}}>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.FingerDrag_Hint"}}</p></div>
+            <div class="tui-setting check"><label>{{localize "TUI-VTT.Config.TouchNavigation"}}</label><input type="checkbox" data-setting="touchNavigation" {{checked touchNavigation}}>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.TouchNavigation_Hint"}}</p></div>
+            <div class="tui-setting"><label>{{localize "TUI-VTT.Config.ZoomFactor"}}</label>
+                <div class="tui-range"><input type="range" min="0.1" max="1" step="0.05" data-setting="zoomFactor" value="{{zoomFactor}}"><input type="number" step="0.05" data-setting="zoomFactor" value="{{zoomFactor}}"></div></div>
+            <div class="tui-setting"><label>{{localize "TUI-VTT.Config.TapTimeout"}}</label>
+                <div class="tui-range"><input type="range" min="0" max="500" step="10" data-setting="tapTimeout" value="{{tapTimeout}}"><input type="number" data-setting="tapTimeout" value="{{tapTimeout}}"></div>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.TapTimeout_Hint"}}</p></div>
+            <div class="tui-setting"><label>{{localize "TUI-VTT.Config.RotationThreshold"}}</label>
+                <div class="tui-range"><input type="range" min="0" max="100" step="5" data-setting="rotationThreshold" value="{{rotationThreshold}}"><input type="number" data-setting="rotationThreshold" value="{{rotationThreshold}}"></div>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.RotationThreshold_Hint"}}</p></div>
         </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.ScaleX_Hint"}}</p>
 
-        <!-- Y Scale -->
-        <div class="tuiConfigFormElements">
-            <label for="tuiTouchScaleY">{{localize "TUI-VTT.Config.ScaleY"}}</label>
-            <div class="tuiConfigFormValRange">
-                <input type="range" id="tuiTouchScaleY" min=0 max=2 step=0.01 value={{touchScaleY}}>
-                <input type="number" id="tuiTouchScaleYNumber" value={{touchScaleY}}>
-            </div>
+        <!-- ============================ GENERAL ============================ -->
+        <div class="tab" data-tab="general" data-group="primary">
+            <div class="tui-setting"><label>{{localize "TUI-VTT.Config.TargetName"}} *</label>
+                <select data-setting="TargetName">
+                    {{#each users}}<option value="{{name}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}
+                </select>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.TargetName_Hint"}}</p></div>
+            <div class="tui-setting check"><label>{{localize "TUI-VTT.Config.Deselect"}}</label><input type="checkbox" data-setting="deselect" {{checked deselect}}>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.Deselect_Hint"}}</p></div>
+            <div class="tui-setting check"><label>{{localize "TUI-VTT.Config.MovementMarker"}}</label><input type="checkbox" data-setting="movementMarker" {{checked movementMarker}}>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.MovementMarker_Hint"}}</p></div>
+            <div class="tui-setting check"><label>{{localize "TUI-VTT.Config.NonownedMovement"}}</label><input type="checkbox" data-setting="EnNonOwned" {{checked nonOwnedMovement}}>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.NonownedMovement_Hint"}}</p></div>
+            <div class="tui-setting check"><label>{{localize "TUI-VTT.Config.CollisionPrevention"}}</label><input type="checkbox" data-setting="collisionPrevention" {{checked collision}}>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.CollisionPrevention_Hint"}}</p></div>
+            <div class="tui-setting check"><label>{{localize "TUI-VTT.Config.HideDisplay"}} *</label><input type="checkbox" data-setting="HideElements" {{checked hideElements}}>
+                <p class="tui-hint">{{localize "TUI-VTT.Config.HideDisplay_Hint"}}</p></div>
+            <p class="tui-hint">* {{localize "TUI-VTT.Config.ReloadNote"}}</p>
         </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.ScaleY_Hint"}}</p>
-
-         <!-- ZoomFactor -->
-         <div class="tuiConfigFormElements">
-            <label for="tuiTouchZoomFactor">{{localize "TUI-VTT.Config.ZoomFactor"}}</label>
-            <div class="tuiConfigFormValRange">
-                <input type="range" id="tuiTouchZoomFactor" min=0.1 max=1 step=0.05 value={{zoomFactor}}>
-                <input type="number" id="tuiTouchZoomFactorNumber" value={{zoomFactor}}>
-            </div>
-        </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.ZoomFactor_Hint"}}</p>
-        
-        <!-- RotationThreshold -->
-        <div class="tuiConfigFormElements">
-            <label for="tuiTouchRotationThreshold">{{localize "TUI-VTT.Config.RotationThreshold"}}</label>
-            <div class="tuiConfigFormValRange">
-                <input type="range" id="tuiTouchRotationThreshold" min=0 max=100 step=5 value={{rotationThreshold}}>
-                <input type="number" id="tuiTouchRotationThresholdNumber" value={{rotationThreshold}}>
-            </div>
-        </div>
-        <p class="tuiConfigNotes">{{localize "TUI-VTT.Config.RotationThreshold_Hint"}}</p>
-    </div>
-
-    <div id="tuiConfigPattern" class="tuiConfigTabContent" style="display: none">
-        
-        <p class="tuiNotes">{{localize "TUI-VTT.Config.PatternSetup_Hint"}}</p>
-        
-        <header class="tuiPatternTableHeader flexrow" style="margin-bottom:5px;width:100%">
-            <label class="tuiPatternTableId">{{localize "TUI-VTT.Config.TemplateId"}}</label>
-
-            <label style="width:40%; margin-right:0.5%">{{localize "TUI-VTT.Config.Rotation"}}</label>
-            <label style="width:40%; margin-right:0.5%">{{localize "TUI-VTT.Config.DetectionThreshold"}}</label>
-            <label class="tuiPatternTableId">{{localize "TUI-VTT.Config.Data"}}</label>
-            <label class="tuiPatternTableId">{{localize "TUI-VTT.Config.Delete"}}</label>
-
-        </header>
-    
-        <div id="tuiPatternList">
-        </div>
-        
-        
-        <button type="button" name="addPatternConfig" style="width:5%; float:right; margin-right:3.8%"><i class="fas fa-plus"></i></button>
-
-        <br><br>
-        <hr>        
-    </div>
+    </section>
 </form>
-

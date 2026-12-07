@@ -1,15 +1,24 @@
 {
-    "name": "tui-vtt",
-    "title": "tui-vtt",
-    "description": "This module tracks physical minis. By using a capacitive touchscreen it indentifies the mini by a triangular pattern",
-    "version": "1.0.0",
-    "authors": "Manufanki",
+    "id": "tui-vtt",
+    "title": "TUI VTT",
+    "description": "Tracks physical minis on a touch screen table. Each mini has three conductive legs forming a unique triangle (PTPG patterns), which is recognised, tracked and moves the linked token.",
+    "version": "1.1.0",
+    "authors": [
+        {
+            "name": "Manufanki"
+        }
+    ],
+    "compatibility": {
+        "minimum": "10",
+        "verified": "13"
+    },
     "esmodules": [
         "./tui-vtt.js"
     ],
+    "styles": [
+        "./styles/tui-vtt.css"
+    ],
     "socket": true,
-    "minimumCoreVersion": "9.0",
-    "compatibleCoreVersion": "10.303",
     "languages": [
         {
             "lang": "en",
@@ -19,5 +28,5 @@
     ],
     "url": "https://github.com/Manufanki/tui-vtt",
     "manifest": "https://github.com/Manufanki/tui-vtt/releases/latest/download/module.json",
-    "download": "https://github.com/Manufanki/tui-vtt/releases/download/v2.1.8/module.zip"
+    "download": "https://github.com/Manufanki/tui-vtt/releases/latest/download/module.zip"
 }

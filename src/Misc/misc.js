@@ -62,7 +62,7 @@ export function compatibleCore(compatibleVersion){
         if (!token.can(game.user,"control")) {
           if (!game.settings.get(moduleName,'EnNonOwned') || !token.visible) continue;
         }
-        let coordsCenter = token.getCenter(token.x, token.y);
+        let coordsCenter = token.center ?? token.getCenter(token.x, token.y);
         const dx = Math.abs(coordsCenter.x - coords.x);
         const dy = Math.abs(coordsCenter.y - coords.y);
         const distance = Math.sqrt(dx * dx + dy * dy);

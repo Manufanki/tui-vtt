@@ -1,144 +1,52 @@
-
 import { moduleName } from "../../tui-vtt.js";
 import { PatternFlags, cPatternIdF } from "../Misc/PatternFlags.js";
+import { toElement } from "./compat.js";
 
 const cPatternIcon = "fas fa-fingerprint";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-export class PatternSheetSettings 
-{
-    static SheetSetting(vApp, vHTML, vData, pisTile = false) {} //settings for sheets
-	
-	static AddHTMLOption(pHTML, pInfos) {} //adds a new HTML option to pHTML
-	
-	static FixSheetWindow(pHTML, pApp, pIndentifier) {} //fixes the formating of pHTML sheet window
+/**
+ * Adds a "Pattern" selector to the token configuration.
+ * v10-v12 (AppV1, jQuery): own tab. v13 (AppV2, HTMLElement): a fieldset in the Identity tab.
+ */
+export class PatternSheetSettings {
+    static SheetSetting(app, html) {
+        const root = toElement(html);
+        if (!root || root.querySelector(`[name="flags.${moduleName}.${cPatternIdF}"]`)) return;
+        const doc = app.document ?? app.object;
+        const current = PatternFlags.PatternId(doc);
+        const patterns = (game.settings.get(moduleName, "patternSetup") ?? []).filter(p => Number(p?.id) >= 0);
 
-    static SheetSetting(pApp, pHTML, pData, pisTile = false) {
-			
-        //create new tab
-        let vTabsheet;
-        let vprevTab;
-        let vTabContentHTML;
+        const options = [`<option value="-1" ${!Number.isFinite(current) || current < 0 ? "selected" : ""}>${game.i18n.localize("TUI-VTT.Token.NoPattern")}</option>`]
+            .concat(patterns.map(p => {
+                const id = Number(p.id);
+                const label = `#${id}${p.name ? " " + esc(p.name) : ""}`;
+                return `<option value="${id}" ${id === current ? "selected" : ""}>${label}</option>`;
+            }));
+        if (Number.isFinite(current) && current >= 0 && !patterns.some(p => Number(p.id) === current)) {
+            options.push(`<option value="${current}" selected>#${current} (${game.i18n.localize("TUI-VTT.Token.UnknownPattern")})</option>`);
+        }
 
-        vTabsheet = pHTML.find(`[data-group="main"].sheet-tabs`);
-        vprevTab = pHTML.find(`div[data-tab="resources"]`); //places pattern tab after last core tab "resources"
-        vTabContentHTML = `<div class="tab" data-group="main" data-tab="${moduleName}"></div>`; //tab content sheet HTML	
-    
-        let vTabButtonHTML = `	
-        <a class="item" data-tab="${moduleName}">
-			<i class="${cPatternIcon}"></i>
-             ${game.i18n.localize("TUI-VTT.Token.PatternTitle")}
-        </a>
-        `; //tab button HTML
+        const field = `
+            <div class="form-group">
+                <label><i class="${cPatternIcon}"></i> ${game.i18n.localize("TUI-VTT.Token.PatternId")}</label>
+                <div class="form-fields">
+                    <select name="flags.${moduleName}.${cPatternIdF}" data-dtype="Number">${options.join("")}</select>
+                </div>
+                <p class="hint">${game.i18n.localize("TUI-VTT.Token.PatternHint")}</p>
+            </div>`;
 
-        vTabsheet.append(vTabButtonHTML);
-        vprevTab.after(vTabContentHTML);
-
-        //Pattern Id
-        PatternSheetSettings.AddHTMLOption(pHTML, {vlabel :"Token ID", 
-            vhint : "The token ID must match the ID specified in the TUI VTT Configuration.", 
-            vtype : "number", 
-            vvalue : PatternFlags.PatternId(pApp.document),
-            vflagname : cPatternIdF
-            });
+        // AppV1 token config (v10-v12): add a tab
+        const tabs = root.querySelector('nav.sheet-tabs[data-group="main"]');
+        const resources = root.querySelector('div.tab[data-tab="resources"]');
+        if (tabs && resources) {
+            tabs.insertAdjacentHTML("beforeend", `<a class="item" data-tab="${moduleName}"><i class="${cPatternIcon}"></i> ${game.i18n.localize("TUI-VTT.Token.PatternTitle")}</a>`);
+            resources.insertAdjacentHTML("afterend", `<div class="tab" data-group="main" data-tab="${moduleName}">${field}</div>`);
+            app.setPosition?.({ height: "auto" });
+            return;
+        }
+        // AppV2 token config (v13): append to the identity tab (or the first tab)
+        const target = root.querySelector('.tab[data-tab="identity"]') ?? root.querySelector(".tab") ?? root.querySelector("form") ?? root;
+        target.insertAdjacentHTML("beforeend", `<fieldset class="tui-vtt-pattern"><legend>${game.i18n.localize("TUI-VTT.Token.PatternTitle")}</legend>${field}</fieldset>`);
     }
-
-	static AddHTMLOption(pHTML, pInfos) {
-		let vlabel = "Name";	
-		if (pInfos.hasOwnProperty("vlabel")) {
-			vlabel = pInfos.vlabel;
-		}
-		
-		let vtype = "text";	
-		if (pInfos.hasOwnProperty("vtype")) {
-			vtype = pInfos.vtype;
-		}
-		
-		let vvalue = "";	
-		if (pInfos.hasOwnProperty("vvalue")) {
-			vvalue = pInfos.vvalue;
-		}
-		
-		let vflagname = "";	
-		if (pInfos.hasOwnProperty("vflagname")) {
-			vflagname = pInfos.vflagname;
-		}
-		
-		let vhint = "";	
-		if (pInfos.hasOwnProperty("vhint")) {
-			vhint = pInfos.vhint;
-		}
-		
-		let vunits = "";	
-		if (pInfos.hasOwnProperty("vunits")) {
-			vunits = pInfos.vunits;
-		} 
-		
-		let voptions = [];
-		if (pInfos.hasOwnProperty("voptions")) {
-			voptions = pInfos.voptions;
-		} 
-		
-		let vnewHTML = ``;
-		if (!(pInfos.hasOwnProperty("vwide") && pInfos.vwide)) {
-			vnewHTML = `
-				<div class="form-group slim">
-					<label>${vlabel}</label>
-				<div class="form-fields">
-			`;
-		}
-		else {//for wide imputs
-			vnewHTML = `
-				<div class="form-group">
-					<label>${vlabel}</label>
-				<div class="form-fields">
-			`;
-		}
-		
-		switch (vtype){
-			case "number":
-			case "text":
-				vnewHTML = vnewHTML + `<input type=${vtype} name="flags.${moduleName}.${vflagname}" value="${vvalue}">`;
-				break;
-				
-			case "checkbox":
-				if (vvalue) {
-					vnewHTML = vnewHTML + `<input type=${vtype} name="flags.${moduleName}.${vflagname}" checked>`;
-				}
-				else {
-					vnewHTML = vnewHTML + `<input type=${vtype} name="flags.${moduleName}.${vflagname}">`;
-				}
-				break;
-				
-			case "select":
-				vnewHTML = vnewHTML + `<select name="flags.${moduleName}.${vflagname}">`;
-				
-				for (let i = 0; i < voptions.length; i++) {
-					if (voptions[i] == vvalue) {
-						vnewHTML = vnewHTML + `<option value="${voptions[i]}" selected>${Translate("TokenSettings." + vflagname+ ".options." + voptions[i])}</option>`;
-					}
-					else {
-						vnewHTML = vnewHTML + `<option value="${voptions[i]}">${Translate("TokenSettings." + vflagname+ ".options." + voptions[i])}</option>`;
-					}
-				}
-				
-				vnewHTML = vnewHTML + `</select>`;
-				break;
-		}
-			
-		if (vhint != "") {
-			vnewHTML = vnewHTML + `
-				</div>
-					<p class="hint">${vhint}</p>         
-				</div>
-			`;
-		}
-		
-		pHTML.find(`div[data-tab="${moduleName}"]`).append(vnewHTML);
-	}
-	
-
 }
-
-
-
-
