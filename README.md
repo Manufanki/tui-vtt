@@ -7,7 +7,7 @@ Based on the PTPG paper (Huang et al., IEEE Access 2020).
 ## Setup
 1. Open **Game Settings › Configure Settings › TUI VTT** (or the button in the settings sidebar) on the table display.
 2. **Screen** tab: calibrate px/mm with a ruler, and check the reported touch point count.
-3. **Generator** tab (optional): generate a pattern set, print the 1:1 SVG and build the legs. Or build minis yourself.
+3. **Generator** tab (optional): generate a pattern set and print the 1:1 SVG, or design printable tokens with the Blender add-on [token_generator](https://github.com/Manufanki/token_generator) and use **Import patterns (JSON)**.
 4. **Patterns** tab: add a pattern and press **Record** with the mini on the screen. Fix any warnings.
 5. In each token's configuration, choose the mini pattern.
 6. Use **Live touch test** or the debug overlay to tune tolerance, confirmation delay and grace period.

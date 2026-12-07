@@ -1,5 +1,5 @@
 import { moduleName } from "../../tui-vtt.js";
-import { qualityReport, DEFAULT_QUALITY, makeTemplate } from "../Pattern/geometry.js";
+import { qualityReport, DEFAULT_QUALITY, makeTemplate, templateFromSides } from "../Pattern/geometry.js";
 import { generatePatterns, patternsToSvg, DEFAULT_GENERATOR } from "../Pattern/generator.js";
 import { PatternRecorder } from "../Pattern/tracker.js";
 import { getTemplates, getPxPerMm, refreshTrackerConfig, recording, overlay, DEFAULT_PX_PER_MM, tracker } from "../analyzeTouch.js";
@@ -236,6 +236,29 @@ export class tuiConfig extends FormApplication {
             this.recordPattern(index);
         });
 
+        // Import / export (e.g. from the Blender token generator)
+        html.find("[data-action=exportPatterns]").on("click", () => {
+            const save = foundry.utils?.saveDataToFile ?? globalThis.saveDataToFile;
+            save(JSON.stringify({ module: moduleName, version: 1, patterns: this.patterns }, null, 2), "application/json", "tui-vtt-patterns.json");
+        });
+        html.find("[data-action=importPatterns]").on("click", () => {
+            const input = document.createElement("input");
+            input.type = "file";
+            input.accept = ".json,application/json";
+            input.addEventListener("change", async () => {
+                const file = input.files?.[0];
+                if (!file) return;
+                try {
+                    const n = await this.importPatterns(JSON.parse(await file.text()));
+                    ui.notifications.info(game.i18n.format("TUI-VTT.Config.Imported", { n }));
+                } catch (err) {
+                    console.error("TUI-VTT |", err);
+                    ui.notifications.error(game.i18n.localize("TUI-VTT.Config.ImportFailed"));
+                }
+            });
+            input.click();
+        });
+
         // Generator
         html.find("[data-action=generate]").on("click", () => {
             const o = { ...DEFAULT_GENERATOR, ...game.settings.get(moduleName, "generatorSettings"), seed: Math.floor(Math.random() * 1e9) };
@@ -257,6 +280,35 @@ export class tuiConfig extends FormApplication {
             const save = foundry.utils?.saveDataToFile ?? globalThis.saveDataToFile;
             save(svg, "image/svg+xml", "tui-vtt-patterns.svg");
         });
+    }
+
+    /**
+     * Import patterns from JSON: an array or {patterns: [...]}. Entries need an id and either
+     * vertices (mm, screen frame) or three side lengths. Patterns with the same id are replaced.
+     */
+    async importPatterns(data) {
+        const entries = Array.isArray(data) ? data : data?.patterns;
+        if (!Array.isArray(entries)) throw new Error("No patterns array");
+        const list = this.patterns;
+        let n = 0;
+        for (const e of entries) {
+            const id = Number(e?.id);
+            if (!Number.isFinite(id) || id < 0) continue;
+            const extra = { id, name: String(e.name ?? ""), tolerance: Number(e.tolerance) > 0 ? Number(e.tolerance) : 3, rotationOffset: Number(e.rotationOffset) || 0, source: e.source ?? "imported" };
+            let t = null;
+            const v = e.vertices;
+            if (Array.isArray(v) && v.length === 3 && v.every(p => Number.isFinite(Number(p?.x)) && Number.isFinite(Number(p?.y)))) {
+                t = makeTemplate(v.map(p => ({ x: Number(p.x), y: Number(p.y) })), extra);
+            } else if (Array.isArray(e.sides) && e.sides.length === 3 && e.sides.every(x => Number(x) > 0)) {
+                t = templateFromSides(e.sides.map(Number), extra);
+            }
+            if (!t || t.sides.some(x => !(x > 0))) continue;
+            const i = list.findIndex(p => Number(p.id) === id);
+            if (i >= 0) list[i] = t; else list.push(t);
+            n++;
+        }
+        await this.savePatterns(list);
+        return n;
     }
 
     async savePatterns(list) {

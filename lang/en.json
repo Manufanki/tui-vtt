@@ -110,5 +110,10 @@
     "TUI-VTT.Token.PatternId": "Mini pattern",
     "TUI-VTT.Token.PatternHint": "The physical mini whose legs move this token.",
     "TUI-VTT.Token.NoPattern": "None",
-    "TUI-VTT.Token.UnknownPattern": "not configured"
+    "TUI-VTT.Token.UnknownPattern": "not configured",
+    "TUI-VTT.Config.Import": "Import patterns (JSON)",
+    "TUI-VTT.Config.Import_Hint": "Import patterns exported by the Blender TUI Token Generator or another table. Patterns with the same ID are replaced.",
+    "TUI-VTT.Config.Export": "Export patterns (JSON)",
+    "TUI-VTT.Config.Imported": "{n} patterns imported.",
+    "TUI-VTT.Config.ImportFailed": "Could not read that file. Expected a tui-vtt pattern JSON."
 }
